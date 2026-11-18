@@ -31,6 +31,8 @@ const TLD_PRICES: Record<string, number> = {
 };
 
 async function main() {
+  // Set ADMIN_PASSWORD env var when seeding a production database.
+  const adminPassword = process.env.ADMIN_PASSWORD || "NexoraAdmin2026!";
   const existingAdmin = await prisma.user.findUnique({
     where: { email: "admin@nexoraedge.digital" },
   });
@@ -40,13 +42,20 @@ async function main() {
       data: {
         email: "admin@nexoraedge.digital",
         name: "NexoraEdge Admin",
-        password: hashPassword("NexoraAdmin2026!"),
+        password: hashPassword(adminPassword),
         role: "ADMIN",
       },
     });
-    console.log("Created admin: admin@nexoraedge.digital / NexoraAdmin2026!");
+    console.log("Created admin: admin@nexoraedge.digital");
   } else {
     console.log("Admin already exists, skipping admin creation");
+  }
+
+  // Set SEED_DEMO=false to skip the 4 demo customers and 10 demo orders
+  // (recommended for a production database).
+  if (process.env.SEED_DEMO === "false") {
+    console.log("SEED_DEMO=false, skipping demo data");
+    return;
   }
 
   const invoiceCount = await prisma.invoice.count();

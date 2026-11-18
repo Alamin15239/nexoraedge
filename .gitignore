@@ -52,3 +52,17 @@ prompt
 server.log
 # Skills directory
 /skills/
+
+# local SQLite database (never commit live data or password hashes)
+db/*
+!db/.gitkeep
+
+# sandbox scaffold artifacts, not part of the app
+/.zscripts
+/Caddyfile
+/download
+/upload
+/examples
+/mini-services
+/tests
+/prompt
