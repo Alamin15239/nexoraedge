@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { HOSTING_PLANS, BILLING_TERMS, hostingPrice, hostingTotal, formatUSD } from "@/lib/products";
+import { HOSTING_PLANS, BILLING_TERMS, hostingPrice, hostingTotal, formatUSD, type PlanId } from "@/lib/products";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ export function Pricing() {
   const [termMonths, setTermMonths] = useState(12);
   const { addToCart, openCheckout, openAuth, user } = useApp();
 
-  function order(planId: "starter" | "business" | "pro", buyNow: boolean) {
+  function order(planId: PlanId, buyNow: boolean) {
     const plan = HOSTING_PLANS.find((p) => p.id === planId)!;
     const unit = hostingPrice(planId, termMonths);
     const total = hostingTotal(planId, termMonths);
@@ -33,7 +33,10 @@ export function Pricing() {
       return;
     }
     if (buyNow) openCheckout();
-    else toast.success(`${plan.name} Web Hosting added to cart`, { description: `${formatUSD(unit)}/mo × ${termMonths}` });
+    else
+      toast.success(`${plan.name} Web Hosting added to cart`, {
+        description: unit === 0 ? "Free forever — no credit card" : `${formatUSD(unit)}/mo × ${termMonths}`,
+      });
   }
 
   return (
@@ -74,7 +77,7 @@ export function Pricing() {
           </div>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-3 lg:items-stretch">
+        <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-4 lg:items-stretch">
           {HOSTING_PLANS.map((plan) => {
             const unit = hostingPrice(plan.id, termMonths);
             const total = hostingTotal(plan.id, termMonths);
@@ -93,6 +96,11 @@ export function Pricing() {
                     Most popular
                   </Badge>
                 )}
+                {plan.badge && !plan.popular && (
+                  <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-emerald-500 to-cyan-500 text-white border-0 px-3 py-1">
+                    {plan.badge}
+                  </Badge>
+                )}
                 <h3 className="text-lg font-semibold">{plan.name}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
 
@@ -101,7 +109,11 @@ export function Pricing() {
                   <span className="pb-1 text-sm text-muted-foreground">/mo</span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {termMonths === 1 ? "billed monthly" : `${formatUSD(total)} billed for ${termMonths} months`}
+                  {unit === 0
+                    ? "free forever — no credit card required"
+                    : termMonths === 1
+                      ? "billed monthly"
+                      : `${formatUSD(total)} billed for ${termMonths} months`}
                 </p>
 
                 <ul className="mt-6 space-y-2.5 text-sm flex-1">
@@ -124,7 +136,7 @@ export function Pricing() {
                         : "border-white/15 hover:bg-white/5"
                     )}
                   >
-                    Add to cart
+                    {plan.id === "free" ? "Start for free" : "Add to cart"}
                   </Button>
                   <Button
                     variant="ghost"

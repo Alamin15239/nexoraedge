@@ -7,23 +7,27 @@ import type { CheckoutResult } from "@/lib/types";
 
 const itemSchema = z.object({
   kind: z.enum(["hosting", "domain"]),
-  planId: z.enum(["starter", "business", "pro"]).optional(),
+  planId: z.enum(["free", "starter", "business", "pro"]).optional(),
   tld: z.string().optional(),
   domainName: z.string().optional(),
   termMonths: z.number().int().min(1).max(24),
 });
 
+const cardSchema = z.object({
+  name: z.string().trim().min(2, "Enter the cardholder name").max(80),
+  number: z.string().regex(/^[0-9 ]{12,23}$/, "Enter a valid card number"),
+  expiry: z.string().regex(/^(0[1-9]|1[0-2])\/\d{2}$/, "Use MM/YY format"),
+  cvc: z.string().regex(/^\d{3,4}$/, "CVC must be 3 or 4 digits"),
+});
+
 const schema = z.object({
   items: z.array(itemSchema).min(1, "Your cart is empty").max(20),
-  card: z.object({
-    name: z.string().trim().min(2, "Enter the cardholder name").max(80),
-    number: z.string().regex(/^[0-9 ]{12,23}$/, "Enter a valid card number"),
-    expiry: z.string().regex(/^(0[1-9]|1[0-2])\/\d{2}$/, "Use MM/YY format"),
-    cvc: z.string().regex(/^\d{3,4}$/, "CVC must be 3 or 4 digits"),
-  }),
+  // Card is only required for orders that actually cost money (free plan = no card)
+  card: cardSchema.optional(),
 });
 
 const PLAN_NAMES: Record<string, string> = {
+  free: "Free Web Hosting",
   starter: "Starter Web Hosting",
   business: "Business Web Hosting",
   pro: "Pro Web Hosting",
@@ -102,6 +106,11 @@ export async function POST(req: NextRequest) {
 
     const total = round2(priced.reduce((sum, p) => sum + p.price, 0));
 
+    // Card details are mandatory unless the order is completely free
+    if (total > 0 && !card) {
+      return NextResponse.json({ error: "Payment details required" }, { status: 400 });
+    }
+
     const order = await db.$transaction(async (tx) => {
       let orderNumber = makeOrderNumber();
       for (let i = 0; i < 10; i++) {
@@ -110,9 +119,6 @@ export async function POST(req: NextRequest) {
         orderNumber = makeOrderNumber();
       }
 
-      const renewsAt = new Date();
-      renewsAt.setMonth(renewsAt.getMonth() + 12);
-
       const created = await tx.order.create({
         data: {
           orderNumber,
@@ -120,15 +126,19 @@ export async function POST(req: NextRequest) {
           total,
           status: "PAID",
           items: {
-            create: priced.map((p) => ({
-              productType: p.productType,
-              productName: p.productName,
-              plan: p.plan,
-              termMonths: p.termMonths,
-              price: p.price,
-              status: "ACTIVE",
-              renewsAt,
-            })),
+            create: priced.map((p) => {
+              // $0 items (free hosting plan) never renew; paid items renew in 12 months
+              const renewsAt = p.price > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : null;
+              return {
+                productType: p.productType,
+                productName: p.productName,
+                plan: p.plan,
+                termMonths: p.termMonths,
+                price: p.price,
+                status: "ACTIVE",
+                renewsAt,
+              };
+            }),
           },
         },
         include: { items: true },
@@ -148,7 +158,7 @@ export async function POST(req: NextRequest) {
       return { order: created, invoiceNumber };
     });
 
-    // Sanity check on card input (mock payment gateway)
+    // Card details were validated above; nothing else to do for the mock gateway
     void card;
 
     const result: CheckoutResult = {

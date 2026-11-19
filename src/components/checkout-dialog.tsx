@@ -34,6 +34,7 @@ export function CheckoutDialog() {
   const [error, setError] = useState<string | null>(null);
 
   const total = Math.round(cart.reduce((s, i) => s + i.total, 0) * 100) / 100;
+  const needsCard = total > 0;
 
   function close() {
     closeCheckout();
@@ -83,7 +84,8 @@ export function CheckoutDialog() {
             domainName: i.domainName,
             termMonths: i.termMonths,
           })),
-          card: { name: cardName, number: cardNumber, expiry, cvc },
+          // Free orders ($0) need no payment details at all
+          card: needsCard ? { name: cardName, number: cardNumber, expiry, cvc } : undefined,
         }),
       });
       const data = await res.json();
@@ -166,10 +168,19 @@ export function CheckoutDialog() {
                       <span className="text-xl font-bold">{formatUSD(total)}</span>
                     </div>
                     <Button
-                      onClick={() => (user ? setCheckoutStep("payment") : (closeCheckout(), openAuth("signin")))}
+                      onClick={() => {
+                        if (!user) {
+                          closeCheckout();
+                          openAuth("signin");
+                        } else if (needsCard) {
+                          setCheckoutStep("payment");
+                        } else {
+                          pay(); // $0 order — skip the card step entirely
+                        }
+                      }}
                       className="mt-5 w-full h-11 font-semibold bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white border-0"
                     >
-                      {user ? "Proceed to payment" : "Sign in to continue"}
+                      {!user ? "Sign in to continue" : needsCard ? "Proceed to payment" : "Activate free plan"}
                       <ArrowRight className="ml-2 h-4 w-4" />
                     </Button>
                   </>

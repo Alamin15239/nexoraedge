@@ -13,6 +13,10 @@ const FAQS = [
     a: "Yes. Our migration team moves your files, databases and email free of charge — most migrations finish within 24 hours with zero downtime.",
   },
   {
+    q: "Is there really a free plan?",
+    a: "Yes. The Free plan hosts 1 website with 1 GB of NVMe storage, 10 GB monthly traffic, a free SSL certificate and an email mailbox — forever, with no credit card required. It is the easiest way to try the platform before upgrading to Starter, Business or Pro.",
+  },
+  {
     q: "What happens after the promotional period ends?",
     a: "Your plan renews at the standard rate shown at checkout — no surprise pricing. You can upgrade, downgrade or cancel any time from your dashboard.",
   },

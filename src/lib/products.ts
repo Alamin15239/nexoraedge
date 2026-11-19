@@ -1,6 +1,6 @@
 /* NexoraEdge product catalog — shared by landing page, cart and checkout server-side pricing */
 
-export type PlanId = "starter" | "business" | "pro";
+export type PlanId = "free" | "starter" | "business" | "pro";
 
 export interface HostingPlan {
   id: PlanId;
@@ -8,11 +8,28 @@ export interface HostingPlan {
   tagline: string;
   monthly: number;
   popular?: boolean;
+  badge?: string;
   specs: { sites: string; storage: string; bandwidth: string; databases: string };
   features: string[];
 }
 
 export const HOSTING_PLANS: HostingPlan[] = [
+  {
+    id: "free",
+    name: "Free",
+    tagline: "Host your first site for $0",
+    monthly: 0,
+    badge: "Free forever",
+    specs: { sites: "1 website", storage: "1 GB NVMe", bandwidth: "10 GB traffic/mo", databases: "1 database" },
+    features: [
+      "1 website",
+      "1 GB NVMe SSD storage",
+      "10 GB monthly traffic",
+      "Free SSL certificate",
+      "1 email mailbox",
+      "Community support",
+    ],
+  },
   {
     id: "starter",
     name: "Starter",
@@ -79,6 +96,7 @@ export const BILLING_TERMS: BillingTerm[] = [
 export function hostingPrice(planId: PlanId, months: number): number {
   const plan = HOSTING_PLANS.find((p) => p.id === planId);
   if (!plan) return 0;
+  if (plan.monthly === 0) return 0; // free plan — always $0 regardless of term
   const term = BILLING_TERMS.find((t) => t.months === months) ?? BILLING_TERMS[0];
   return round2(plan.monthly * (1 - term.discount));
 }
