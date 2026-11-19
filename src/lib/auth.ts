@@ -5,10 +5,8 @@ import { getDb } from "./db";
 
 const SESSION_COOKIE = "nexora_session";
 export { SESSION_COOKIE };
-export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+export const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
 
-// OpenNext exposes Cloudflare Worker runtime variables and secrets on process.env.
-// Do not read secrets from getCloudflareContext().env; that object is for bindings.
 export function isAuthConfigured(): boolean {
   return Boolean(process.env.AUTH_SECRET);
 }
@@ -44,12 +42,16 @@ function sign(payload: string): string {
   return createHmac("sha256", getSecret()).update(payload).digest("base64url");
 }
 
-export function createToken(userId: string): string {
-  const payload = b64url(JSON.stringify({ uid: userId, exp: Date.now() + SESSION_MAX_AGE * 1000 }));
+export function createToken(userId: string, sessionVersion = 0): string {
+  const payload = b64url(JSON.stringify({
+    uid: userId,
+    sv: sessionVersion,
+    exp: Date.now() + SESSION_MAX_AGE * 1000,
+  }));
   return `${payload}.${sign(payload)}`;
 }
 
-export function verifyToken(token: string): string | null {
+export function verifyToken(token: string): { userId: string; sessionVersion: number } | null {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
@@ -60,10 +62,11 @@ export function verifyToken(token: string): string | null {
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
       uid: string;
+      sv?: number;
       exp: number;
     };
     if (!data.uid || !data.exp || data.exp < Date.now()) return null;
-    return data.uid;
+    return { userId: data.uid, sessionVersion: data.sv ?? 0 };
   } catch {
     return null;
   }
@@ -81,13 +84,16 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const uid = verifyToken(token);
-  if (!uid) return null;
+  const session = verifyToken(token);
+  if (!session) return null;
   const db = getDb();
-  return db.user.findUnique({
-    where: { id: uid },
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+  const user = await db.user.findFirst({
+    where: { id: session.userId, emailVerifiedAt: { not: null } },
+    select: { id: true, email: true, name: true, role: true, createdAt: true, sessionVersion: true },
   });
+  if (!user || user.sessionVersion !== session.sessionVersion) return null;
+  const { sessionVersion: _sessionVersion, ...safeUser } = user;
+  return safeUser;
 }
 
 export function sessionCookieOptions() {

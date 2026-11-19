@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name, role: user.role, createdAt: user.createdAt },
     });
-    res.cookies.set(SESSION_COOKIE, createToken(user.id), sessionCookieOptions());
+    res.cookies.set(SESSION_COOKIE, createToken(user.id, user.sessionVersion), sessionCookieOptions());
     return res;
   } catch (e) {
     console.error("login error", e);
