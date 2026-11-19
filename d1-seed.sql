@@ -2,11 +2,9 @@
 -- Legacy demo seed. Regenerate with ADMIN_PASSWORD before applying to a fresh database.
 -- Regenerate with a custom admin password:
 --   ADMIN_PASSWORD="YourStrongPassword!" node scripts/gen-d1-seed.js
--- Default admin login: admin@nexoraedge.digital / NexoraAdmin2026!
 
 -- Demo customers
 INSERT INTO "User" ("id", "email", "name", "password", "role", "createdAt", "updatedAt") VALUES
-  ('u_71fe7feb7e1749aef0a2', 'admin@nexoraedge.digital', 'NexoraEdge Admin', 'ceeffb25f5dfa036cedd8c77e1e324a4:bf979d494464dedcd943c7bc9e0af5d9154bf92c7cbe6cc487c9cd8549bf5e9544a90197a2e4d0fe9ac41279a2d80cb61d992106d3aad0afa6b957c32a497079', 'ADMIN', '2026-05-19T09:16:19.887+00:00', '2026-05-19T09:16:19.887+00:00'),
   ('u_727cef7d81c9b796262a', 'amira@example.com', 'Amira Al-Rashid', 'e3c292e7ce4af994a5622c87ca0a1075:f0315e4db45caadd84e5461d51e8e0e96e734e67e9bb2315dd7358f64fc9574f5481f7faca592b895527dc94f91dae33d3bea0a963fb3b5921ca43709cb50c89', 'CUSTOMER', '2026-05-19T09:16:19.887+00:00', '2026-05-19T09:16:19.887+00:00'),
   ('u_30a1301a18cfbf096ba7', 'diego@example.com', 'Diego Fernandez', '0e13dc92587aea8926b3ab52d2f1f9f0:60138ae1294b6aec0a751d9608e12190792c62edba193befa41bc9072fba3aea0b944f98e98bf9b32162dd4983f227b425ab73a0e786ea1a33963985e8a0c28d', 'CUSTOMER', '2026-05-19T09:16:19.887+00:00', '2026-05-19T09:16:19.887+00:00'),
   ('u_86edbb89d49980f8904b', 'lena@example.com', 'Lena Kowalski', '038c6a54100188035be4038d2ece2702:48ec0b2654f020636cfaa6ffbed76a470fb34f396533a7216f5fa07dbbc272000e77a5e7c7d15a4ebfed30d510f34ca82b0ec9381c8dc104f3376cc4ccb22a6f', 'CUSTOMER', '2026-05-19T09:16:19.887+00:00', '2026-05-19T09:16:19.887+00:00'),

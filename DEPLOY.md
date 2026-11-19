@@ -28,7 +28,7 @@ Once the D1 ID is in `wrangler.jsonc` and pushed, the build deploys automaticall
 
 1. (Recommended) set your own admin password first, on your machine:
    `ADMIN_PASSWORD="Use-A-unique-password-at-least-16-chars" node scripts/gen-d1-seed.js`
-   (regenerates `d1-seed.sql`; default password if skipped: `NexoraAdmin2026!`)
+   (regenerates `d1-seed.sql`; the generator requires a unique password of at least 16 characters and has no default credential).
 2. Dashboard → **nexoraedge-db → Console**:
    - paste the full contents of `d1-schema.sql` → Run
    - paste the full contents of `d1-seed.sql` → Run (admin with your custom password + 4 demo customers + 10 demo orders; run only on a fresh database)
