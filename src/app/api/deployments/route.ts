@@ -1,0 +1,100 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { ensureSitesSchema } from "@/lib/sites-schema";
+import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
+import { parseRepoInput, SiteError } from "@/lib/sites";
+import { GhError } from "@/lib/github";
+
+export const dynamic = "force-dynamic";
+
+/** Recent deployments for the signed-in user (with live status for the list view). */
+export async function GET() {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const db = getDb();
+  await ensureSitesSchema(db);
+  const rows = await db.deployment.findMany({
+    where: { userId: sessionUser.id },
+    orderBy: { createdAt: "desc" },
+    take: 30,
+    include: { site: { select: { subdomain: true, name: true } } },
+  });
+  return NextResponse.json({ deployments: rows.map(toDeploymentItem) });
+}
+
+/**
+ * Create + start a deployment.
+ * Body: { owner, repo, branch?, subdomain? } for a new site, or { siteId } to redeploy.
+ * Returns immediately with the QUEUED deployment; logs stream via GET /api/deployments/[id].
+ */
+export async function POST(req: NextRequest) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  let body: {
+    owner?: string;
+    repo?: string;
+    repoUrl?: string;
+    branch?: string;
+    subdomain?: string;
+    siteId?: string;
+  };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const db = getDb();
+  await ensureSitesSchema(db);
+
+  try {
+    if (body.siteId) {
+      const site = await db.site.findFirst({ where: { id: body.siteId, userId: sessionUser.id } });
+      if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
+      const parsed = parseRepoInput(site.repoUrl);
+      const deployment = await createDeployment(db, {
+        userId: sessionUser.id,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        branch: body.branch?.trim() || site.branch,
+        siteId: site.id,
+      });
+      return NextResponse.json({ deploymentId: deployment.id, status: deployment.status }, { status: 202 });
+    }
+
+    let owner = body.owner?.trim() ?? "";
+    let repo = body.repo?.trim() ?? "";
+    if ((!owner || !repo) && body.repoUrl) {
+      const parsed = parseRepoInput(body.repoUrl);
+      owner = parsed.owner;
+      repo = parsed.repo;
+    }
+    if (!owner || !repo || owner.includes("/") || repo.includes("/")) {
+      return NextResponse.json(
+        { error: "Provide owner and repo separately, or a repoUrl like owner/my-site" },
+        { status: 400 }
+      );
+    }
+
+    const deployment = await createDeployment(db, {
+      userId: sessionUser.id,
+      owner,
+      repo,
+      branch: body.branch?.trim() || undefined,
+      subdomain: body.subdomain?.trim() || undefined,
+    });
+    return NextResponse.json({ deploymentId: deployment.id, status: deployment.status }, { status: 202 });
+  } catch (error) {
+    const message =
+      error instanceof SiteError || error instanceof GhError
+        ? error.message
+        : "Could not start the deployment — please try again";
+    if (!(error instanceof SiteError) && !(error instanceof GhError)) {
+      console.error("create deployment error", error);
+    }
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}

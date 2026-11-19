@@ -27,7 +27,7 @@ type Tab = "overview" | "services" | "sites" | "invoices" | "profile";
 const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "services", label: "My services", icon: Server },
-  { id: "sites", label: "My sites", icon: Rocket },
+  { id: "sites", label: "Deployments", icon: Rocket },
   { id: "invoices", label: "Invoices", icon: ReceiptText },
   { id: "profile", label: "Profile", icon: UserRound },
 ];

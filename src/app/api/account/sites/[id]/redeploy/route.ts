@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { deploySiteFromRepo, SiteError, toSiteItem } from "@/lib/sites";
+import { createDeployment } from "@/lib/deploy-service";
+import { parseRepoInput, SiteError } from "@/lib/sites";
+import { GhError } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
+/** Redeploy: queue a fresh deployment for an existing site (same repo + branch). */
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const sessionUser = await getSessionUser();
   if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -18,24 +21,21 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
 
   try {
-    const result = await deploySiteFromRepo(db, sessionUser.id, {
-      repoInput: site.repoUrl,
+    const parsed = parseRepoInput(site.repoUrl);
+    const deployment = await createDeployment(db, {
+      userId: sessionUser.id,
+      owner: parsed.owner,
+      repo: parsed.repo,
       branch: site.branch,
-      subdomain: site.subdomain,
       siteId: site.id,
     });
-    const updated = await db.site.findUnique({ where: { id: site.id } });
-    return NextResponse.json({
-      site: updated ? toSiteItem(updated) : null,
-      deploy: result,
-      message: `Redeployed ${result.fileCount} files from ${result.branch}`,
-    });
+    return NextResponse.json(
+      { deploymentId: deployment.id, status: deployment.status, message: "Redeploy queued" },
+      { status: 202 }
+    );
   } catch (error) {
-    const message = error instanceof SiteError ? error.message : "Redeployment failed — please try again";
-    if (!(error instanceof SiteError)) console.error("site redeploy error", error);
-    await db.site
-      .update({ where: { id: site.id }, data: { status: "FAILED", lastError: message } })
-      .catch(() => undefined);
+    const message =
+      error instanceof SiteError || error instanceof GhError ? error.message : "Could not start the redeployment";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

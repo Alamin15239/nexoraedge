@@ -26,12 +26,66 @@ export interface SiteItem {
   branch: string;
   fileCount: number;
   totalSize: number;
-  status: "ACTIVE" | "FAILED";
+  status: "ACTIVE" | "FAILED" | "BUILDING";
   lastError: string | null;
   warnings: string[];
   url: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type DeploymentStatusValue =
+  | "QUEUED"
+  | "BUILDING"
+  | "DEPLOYING"
+  | "SUCCESS"
+  | "FAILED"
+  | "CANCELED";
+
+export interface DeploymentItem {
+  id: string;
+  siteId: string;
+  owner: string;
+  repo: string;
+  repoUrl: string;
+  branch: string;
+  commitSha: string | null;
+  commitMessage: string | null;
+  status: DeploymentStatusValue;
+  error: string | null;
+  fileCount: number;
+  totalSize: number;
+  warnings: string[];
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  siteSubdomain: string | null;
+  siteName: string | null;
+  url: string | null;
+}
+
+export interface DeploymentLogLine {
+  id: number;
+  level: "info" | "warn" | "error" | "step";
+  message: string;
+  createdAt: string;
+}
+
+export interface GithubRepoItem {
+  name: string;
+  fullName: string;
+  isPrivate: boolean;
+  description: string | null;
+  language: string | null;
+  stars: number;
+  fork: boolean;
+  defaultBranch: string;
+  pushedAt: string | null;
+}
+
+export interface GithubAccountItem {
+  login: string;
+  hasPrivateAccess: boolean;
 }
 
 export interface ServiceItem {

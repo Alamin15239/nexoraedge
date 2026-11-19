@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { deploySiteFromRepo, SiteError, slugifySubdomain, isValidSubdomain, toSiteItem } from "@/lib/sites";
+import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
+import { parseRepoInput, SiteError, toSiteItem } from "@/lib/sites";
+import { GhError } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
+/** List the user's sites (projects) — status reflects the latest deployment. */
 export async function GET() {
   const sessionUser = await getSessionUser();
   if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -19,6 +22,10 @@ export async function GET() {
   return NextResponse.json({ sites: sites.map(toSiteItem) });
 }
 
+/**
+ * Legacy entry point kept for compatibility: starts an async deployment from a
+ * repo URL string. Prefer POST /api/deployments with owner/repo from the picker.
+ */
 export async function POST(req: NextRequest) {
   const sessionUser = await getSessionUser();
   if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -34,39 +41,26 @@ export async function POST(req: NextRequest) {
   if (!repoInput) {
     return NextResponse.json({ error: "Enter a GitHub repository, e.g. owner/my-site" }, { status: 400 });
   }
-  const subdomainInput = (body.subdomain ?? "").trim();
-  if (subdomainInput) {
-    const slug = slugifySubdomain(subdomainInput);
-    if (!isValidSubdomain(slug)) {
-      return NextResponse.json(
-        { error: "Subdomain must be 3-30 characters: letters, numbers, hyphens" },
-        { status: 400 }
-      );
-    }
-  }
 
   const db = getDb();
   await ensureSitesSchema(db);
+
   try {
-    const result = await deploySiteFromRepo(db, sessionUser.id, {
-      repoInput,
+    const parsed = parseRepoInput(repoInput);
+    const deployment = await createDeployment(db, {
+      userId: sessionUser.id,
+      owner: parsed.owner,
+      repo: parsed.repo,
       branch: body.branch?.trim() || undefined,
-      subdomain: subdomainInput ? slugifySubdomain(subdomainInput) : undefined,
+      subdomain: body.subdomain?.trim() || undefined,
     });
-    const site = await db.site.findUnique({ where: { subdomain: result.subdomain } });
     return NextResponse.json(
-      {
-        site: site ? toSiteItem(site) : null,
-        deploy: result,
-        message: `Deployed ${result.fileCount} files from ${result.branch} to /s/${result.subdomain}`,
-      },
-      { status: 201 }
+      { deploymentId: deployment.id, status: deployment.status, message: "Deployment queued" },
+      { status: 202 }
     );
   } catch (error) {
-    if (error instanceof SiteError) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-    console.error("site deploy error", error);
-    return NextResponse.json({ error: "Deployment failed — please try again" }, { status: 500 });
+    const message =
+      error instanceof SiteError || error instanceof GhError ? error.message : "Could not start the deployment";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

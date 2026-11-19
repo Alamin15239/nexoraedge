@@ -85,8 +85,9 @@ model Site {
   lastError String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  files     SiteFile[]
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  files        SiteFile[]
+  deployments  Deployment[]
   @@index([userId])
 }
 
@@ -99,4 +100,49 @@ model SiteFile {
   data        String
   site        Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
   @@unique([siteId, path])
+}
+
+// Vercel-style deployments: one row per deploy attempt, with a streaming log.
+model Deployment {
+  id            String    @id @default(cuid())
+  userId        String
+  siteId        String
+  owner         String
+  repo          String
+  repoUrl       String
+  branch        String
+  commitSha     String?
+  commitMessage String?
+  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED
+  status        String    @default("QUEUED")
+  error         String?
+  fileCount     Int       @default(0)
+  totalSize     Int       @default(0)
+  warnings      String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  finishedAt    DateTime?
+  site          Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  logs          DeploymentLog[]
+  @@index([userId])
+  @@index([siteId])
+}
+
+model DeploymentLog {
+  id           Int        @id @default(autoincrement())
+  deploymentId String
+  // info | warn | error | step
+  level        String     @default("info")
+  message      String
+  createdAt    DateTime   @default(now())
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  @@index([deploymentId])
+}
+
+// Optional per-user GitHub personal access token (enables private repos + higher rate limits).
+model GithubToken {
+  userId    String   @id
+  token     String
+  ghUser    String
+  createdAt DateTime @default(now())
 }
