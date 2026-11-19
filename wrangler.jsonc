@@ -1,0 +1,27 @@
+// Cloudflare Workers configuration for OpenNext (@opennextjs/cloudflare).
+//
+// ACTION REQUIRED before deploying:
+//   1. Create a D1 database in the Cloudflare dashboard
+//      (Storage & Databases -> D1 SQL Database -> name: nexoraedge-db)
+//   2. Paste its Database ID below in place of PASTE_YOUR_D1_DATABASE_ID
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nexoraedge",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nexoraedge-db",
+      "database_id": "PASTE_YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

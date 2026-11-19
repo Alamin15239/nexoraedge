@@ -1,85 +1,88 @@
-# Deploy NexoraEdge for $0/month
+# Deploy NexoraEdge on Cloudflare Workers — $0/month
 
-Free stack: **GitHub** (code) + **Vercel** (hosting) + **Neon** (Postgres database) + **Cloudflare** (DNS you already have). No credit card required for any of the three services.
+Free stack: **GitHub** (code) + **Cloudflare Workers** (hosting) + **Cloudflare D1** (database) + **Cloudflare DNS** (you already have it). Free plan allows commercial use, no credit card, 100k requests/day.
 
-> How the app was adapted: local development keeps SQLite (`prisma/schema.prisma`), production uses PostgreSQL (`prisma/schema.postgres.prisma`). Same models, only the provider differs. `vercel.json` makes Vercel generate the Prisma client from the Postgres schema at build time.
+> Architecture: the Next.js app runs on Workers via the official OpenNext adapter (`@opennextjs/cloudflare`). The database is Cloudflare D1 (SQLite-compatible) accessed through Prisma's D1 driver adapter. Local development keeps using a SQLite file with `next dev` — no Cloudflare account needed for local work.
 
 ---
 
-## Step 1 — Push the code to GitHub
+## Step 1 — Create the D1 database
 
-The `.env` file (secrets), local database and sandbox artifacts are already excluded from git. Do NOT add them back.
+1. Cloudflare dashboard → **Storage & Databases → D1 SQL Database → Create**
+2. Name: `nexoraedge-db` (location: auto)
+3. Copy the **Database ID** (a UUID) and send it to me, or edit `wrangler.jsonc` yourself:
+   replace `PASTE_YOUR_D1_DATABASE_ID` with it.
 
-```bash
-# from the project root
-git remote add origin https://github.com/<your-username>/nexoraedge.git
-git push -u origin main
-```
+## Step 2 — Fix the Workers build settings
 
-(Create the empty repo on github.com first — "Private" is fine.)
+Your Workers project (`nexoraedge`) → **Settings → Build**:
 
-## Step 2 — Create the free Neon database
+| Setting | Value |
+|---|---|
+| Build command | `bun run build:cf` |
+| Deploy command | `npx wrangler deploy` |
 
-1. Sign up at [neon.tech](https://neon.tech) (free plan, no card).
-2. Create a project, e.g. `nexoraedge`.
-3. Copy the connection string — click **Connect** and choose the **pooled** string (it contains `-pooler` in the host). It looks like:
-   `postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require`
+Once the D1 ID is in `wrangler.jsonc` and pushed, the build deploys automatically on every push to `main`.
 
-## Step 3 — Create tables + admin account (one-time, from your machine)
+## Step 3 — Create the tables + admin account
 
-```bash
-DATABASE_URL="postgresql://...pooler.../neondb?sslmode=require" \
-ADMIN_PASSWORD="ChooseAStrongPassword123!" \
-npm run db:pg:setup
-```
+1. (Recommended) set your own admin password first, on your machine:
+   `ADMIN_PASSWORD="YourStrongPassword!" node scripts/gen-d1-seed.js`
+   (regenerates `d1-seed.sql`; default password if skipped: `NexoraAdmin2026!`)
+2. Dashboard → **nexoraedge-db → Console**:
+   - paste the full contents of `d1-schema.sql` → Run
+   - paste the full contents of `d1-seed.sql` → Run (admin + 4 demo customers + 10 demo orders; skip if you want an empty store)
 
-- `ADMIN_PASSWORD` — password for `admin@nexoraedge.digital` on production (default if omitted: `NexoraAdmin2026!` — change it).
-- Demo data: 4 fake customers + 10 orders are seeded so the admin dashboard is not empty. To seed production clean, add `SEED_DEMO=false` to the command above.
-- The script regenerates the SQLite client afterwards, so local dev keeps working.
+## Step 4 — Add the AUTH_SECRET
 
-## Step 4 — Deploy on Vercel
+Dashboard → **Workers → nexoraedge → Settings → Variables and Secrets → Add**:
 
-1. Go to [vercel.com](https://vercel.com) → **Sign in with GitHub** → **Add New Project** → import the `nexoraedge` repo.
-2. Before clicking Deploy, open **Environment Variables** and add:
+| Type | Name | Value |
+|---|---|---|
+| Secret | `AUTH_SECRET` | output of `openssl rand -hex 32` (any long random string) |
 
-   | Key | Value |
-   |---|---|
-   | `DATABASE_URL` | the Neon **pooled** connection string from Step 2 |
-   | `AUTH_SECRET` | output of `openssl rand -hex 32` (any random 32+ char string) |
+## Step 5 — Connect nexoraedge.digital
 
-3. Click **Deploy**. Every future `git push` to `main` redeploys automatically.
+Dashboard → **Workers → nexoraedge → Settings → Domains & Routes → Add → Custom domain**:
 
-## Step 5 — Connect nexoraedge.digital (Cloudflare)
+- add `nexoraedge.digital`
+- add `www.nexoraedge.digital`
 
-1. In Vercel: **Project → Settings → Domains → Add** → enter `nexoraedge.digital` and `www.nexoraedge.digital`. Vercel will show the exact DNS records to add (usually a `CNAME` for `@` and `www` pointing to `cname.vercel-dns.com`).
-2. In Cloudflare → **nexoraedge.digital → DNS**:
-   - Add `CNAME` `@` → `cname.vercel-dns.com`
-   - Add `CNAME` `www` → `cname.vercel-dns.com`
-   - Remove any old A/CNAME records for `@` / `www` that would conflict.
-3. Cloudflare → **SSL/TLS → Overview**: set mode to **Full** (not Flexible) to avoid redirect loops.
-4. Tip: while Vercel validates the domain, set the two CNAME records to **DNS only (gray cloud)**. Once Vercel shows "Valid Configuration" you can turn the orange-cloud proxy on if you want.
+Because the zone is already on this Cloudflare account, records are created automatically. HTTPS is instant.
 
-HTTPS is automatic. Done — your site is live at https://nexoraedge.digital.
+Done — live at https://nexoraedge.digital.
 
 ---
 
 ## Free-tier reality check
 
-| Thing | Limit on free plans |
+| Thing | Limit on free plan |
 |---|---|
-| Vercel Hobby | ~100 GB bandwidth/mo, custom domains included, **ToS says non-commercial** — fine to launch on; move to Pro ($20/mo) or a VPS once the business earns money |
-| Neon free | 0.5 GB storage (years of orders), DB pauses after ~5 min idle — first visitor after a pause waits ~1 second extra |
-| Vercel + Cloudflare proxy | supported, just keep SSL mode on **Full** |
+| Workers | 100,000 requests/day, 10 ms CPU per request (plenty at launch) |
+| D1 | 5 GB storage, 5M row reads/day, 100k row writes/day |
+| Commercial use | **allowed on Cloudflare free plan** |
+| Custom domains | included |
+
+## Local development
+
+```bash
+npm install          # or bun install
+npm run db:push      # create local SQLite tables (db/custom.db)
+bun scripts/seed.ts  # optional demo data
+npm run dev          # http://localhost:3000
+```
+
+Test the exact production runtime locally: `npm run build:cf && npm run preview:cf` → http://localhost:8787 (uses a local copy of D1; run `npx wrangler d1 execute DB --local --file d1-schema.sql --file d1-seed.sql` once to fill it).
 
 ## Troubleshooting
 
-- **Build fails on Vercel** → check Environment Variables are set *before* the first deploy; the build log shows the exact step.
-- **500 on login/checkout** → Vercel dashboard → **Logs**; almost always a wrong `DATABASE_URL` (use the pooled string) or missing `AUTH_SECRET`.
-- **Domain shows SSL error** → Cloudflare SSL mode is Flexible; switch to Full.
-- **Want to reseed production?** run Step 3 again (it skips existing data).
+- **Build fails with "D1 database … not found"** → the `database_id` in `wrangler.jsonc` is still the placeholder; do Step 1.
+- **500 on login/checkout** → Worker **Logs** tab; almost always missing `AUTH_SECRET` or tables not created (Step 3).
+- **"Interactive transactions are not supported"** → don't reintroduce `db.$transaction` — D1 can't run them; the checkout code uses sequential writes on purpose.
+- **After changing env vars** → redeploy (push anything, or Retry deployment).
 
-## Later upgrades (when revenue starts)
+## Later upgrades
 
 - Real payments: Stripe Checkout (replaces the mock payment step).
-- Real domain registrations: Cloudflare Registrar API (replaces the mock availability/pricing).
-- Bigger scale: Vercel Pro or a $5 VPS (code already runs standalone on any Node box).
+- Real domain registrations: Cloudflare Registrar API.
+- If traffic outgrows the free tier: Workers Paid ($5/mo) — still far cheaper than a VPS.

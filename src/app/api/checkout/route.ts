@@ -111,59 +111,56 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Payment details required" }, { status: 400 });
     }
 
-    const order = await db.$transaction(async (tx) => {
-      let orderNumber = makeOrderNumber();
-      for (let i = 0; i < 10; i++) {
-        const exists = await tx.order.findUnique({ where: { orderNumber } });
-        if (!exists) break;
-        orderNumber = makeOrderNumber();
-      }
+    // Sequential writes — Cloudflare D1 does not support interactive transactions
+    let orderNumber = makeOrderNumber();
+    for (let i = 0; i < 10; i++) {
+      const exists = await db.order.findUnique({ where: { orderNumber } });
+      if (!exists) break;
+      orderNumber = makeOrderNumber();
+    }
 
-      const created = await tx.order.create({
-        data: {
-          orderNumber,
-          userId: sessionUser.id,
-          total,
-          status: "PAID",
-          items: {
-            create: priced.map((p) => {
-              // $0 items (free hosting plan) never renew; paid items renew in 12 months
-              const renewsAt = p.price > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : null;
-              return {
-                productType: p.productType,
-                productName: p.productName,
-                plan: p.plan,
-                termMonths: p.termMonths,
-                price: p.price,
-                status: "ACTIVE",
-                renewsAt,
-              };
-            }),
-          },
+    const created = await db.order.create({
+      data: {
+        orderNumber,
+        userId: sessionUser.id,
+        total,
+        status: "PAID",
+        items: {
+          create: priced.map((p) => {
+            // $0 items (free hosting plan) never renew; paid items renew in 12 months
+            const renewsAt = p.price > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : null;
+            return {
+              productType: p.productType,
+              productName: p.productName,
+              plan: p.plan,
+              termMonths: p.termMonths,
+              price: p.price,
+              status: "ACTIVE",
+              renewsAt,
+            };
+          }),
         },
-        include: { items: true },
-      });
+      },
+      include: { items: true },
+    });
 
-      const invoiceNumber = await makeInvoiceNumber();
-      await tx.invoice.create({
-        data: {
-          number: invoiceNumber,
-          userId: sessionUser.id,
-          orderId: created.id,
-          amount: total,
-          status: "PAID",
-        },
-      });
-
-      return { order: created, invoiceNumber };
+    const invoiceNumber = await makeInvoiceNumber();
+    await db.invoice.create({
+      data: {
+        number: invoiceNumber,
+        userId: sessionUser.id,
+        orderId: created.id,
+        amount: total,
+        status: "PAID",
+      },
     });
 
     // Card details were validated above; nothing else to do for the mock gateway
     void card;
 
     const result: CheckoutResult = {
-      orderNumber: order.order.orderNumber,
-      invoiceNumber: order.invoiceNumber,
+      orderNumber: created.orderNumber,
+      invoiceNumber,
       total,
     };
     return NextResponse.json(result);
