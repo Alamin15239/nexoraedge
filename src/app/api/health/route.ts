@@ -6,7 +6,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 export const dynamic = "force-dynamic";
 
 // Bump on every deploy: lets us verify which build is actually live.
-const BUILD_MARKER = "2026-11-19T17:40Z-keep-vars";
+const BUILD_MARKER = "2026-11-19T18:20Z-setup-route";
 
 /** Presence check only — never exposes the value. */
 function bindingVisible(name: string): boolean {
