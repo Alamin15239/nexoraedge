@@ -43,14 +43,20 @@ export async function issueAuthEmailToken(
   purpose: AuthEmailPurpose,
   origin: string,
 ): Promise<void> {
+  const recentToken = await db.authToken.findFirst({
+    where: { userId: user.id, purpose },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  if (recentToken && Date.now() - recentToken.createdAt.getTime() < 60_000) {
+    throw new Error("EMAIL_RATE_LIMITED");
+  }
+
   const rawToken = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
   const expiresAt = new Date(Date.now() + (purpose === "EMAIL_VERIFICATION" ? 24 : 1) * 60 * 60 * 1000);
-
   await db.authToken.deleteMany({ where: { userId: user.id, purpose } });
-  await db.authToken.create({
-    data: { userId: user.id, tokenHash, purpose, expiresAt },
-  });
+  await db.authToken.create({ data: { userId: user.id, tokenHash, purpose, expiresAt } });
 
   const isVerification = purpose === "EMAIL_VERIFICATION";
   const action = isVerification ? "verify-email" : "reset-password";
@@ -63,11 +69,16 @@ export async function issueAuthEmailToken(
   const button = isVerification ? "Verify email address" : "Reset password";
   const subject = isVerification ? "Verify your NexoraEdge email" : "Reset your NexoraEdge password";
 
-  await sendResendEmail({
-    to: user.email,
-    subject,
-    html: `<!doctype html><html><body style="margin:0;background:#090d18;color:#e8edf8;font-family:Arial,sans-serif;padding:32px"><div style="max-width:560px;margin:auto;background:#111827;border:1px solid #263247;border-radius:16px;padding:32px"><h1 style="font-size:24px">${heading}</h1><p>Hello ${firstName},</p><p style="line-height:1.6;color:#cbd5e1">${message}</p><p style="margin:28px 0"><a href="${url}" style="display:inline-block;background:#6d5dfc;color:white;text-decoration:none;padding:14px 22px;border-radius:9px;font-weight:bold">${button}</a></p><p style="font-size:13px;color:#94a3b8">If the button does not work, copy this link into your browser:<br><a href="${url}" style="color:#9aa7ff;word-break:break-all">${url}</a></p><p style="font-size:12px;color:#64748b">If you did not request this, you can ignore this email.</p></div></body></html>`,
-  });
+  try {
+    await sendResendEmail({
+      to: user.email,
+      subject,
+      html: `<!doctype html><html><body style="margin:0;background:#090d18;color:#e8edf8;font-family:Arial,sans-serif;padding:32px"><div style="max-width:560px;margin:auto;background:#111827;border:1px solid #263247;border-radius:16px;padding:32px"><h1 style="font-size:24px">${heading}</h1><p>Hello ${firstName},</p><p style="line-height:1.6;color:#cbd5e1">${message}</p><p style="margin:28px 0"><a href="${url}" style="display:inline-block;background:#6d5dfc;color:white;text-decoration:none;padding:14px 22px;border-radius:9px;font-weight:bold">${button}</a></p><p style="font-size:13px;color:#94a3b8">If the button does not work, copy this link into your browser:<br><a href="${url}" style="color:#9aa7ff;word-break:break-all">${url}</a></p><p style="font-size:12px;color:#64748b">If you did not request this, you can ignore this email.</p></div></body></html>`,
+    });
+  } catch (error) {
+    await db.authToken.deleteMany({ where: { tokenHash } });
+    throw error;
+  }
 }
 
 export function hashAuthEmailToken(token: string): string {

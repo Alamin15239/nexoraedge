@@ -16,6 +16,9 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ message: "If the account needs verification, a new link has been sent." });
   } catch (error) {
+    if (error instanceof Error && error.message === "EMAIL_RATE_LIMITED") {
+      return NextResponse.json({ error: "Please wait one minute before requesting another verification email." }, { status: 429 });
+    }
     console.error("resend verification failed", error);
     return NextResponse.json({ error: "Could not send the verification email. Please try again later." }, { status: 503 });
   }
