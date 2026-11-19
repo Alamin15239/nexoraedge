@@ -5,6 +5,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nexoraedge",
   "main": ".open-next/worker.js",
+  // Preserve dashboard-set secrets (AUTH_SECRET, RESEND_API_KEY) across CI deploys.
+  // Without this, every "wrangler deploy" builds a version that drops them.
+  "keep_vars": true,
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "assets": {
