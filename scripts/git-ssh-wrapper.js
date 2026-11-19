@@ -6,7 +6,6 @@ import ssh2 from "ssh2";
 import { readFileSync } from "node:fs";
 
 const { Client } = ssh2;
-const { parseKey } = ssh2.utils ?? {};
 
 const KEY_PATH = "/home/z/my-project/deploy-keys/id_ed25519";
 
@@ -44,10 +43,7 @@ const [user, host] = hostArg.includes("@") ? hostArg.split("@") : ["git", hostAr
 const command = cmdParts.join(" ");
 
 const keyBuffer = readFileSync(KEY_PATH);
-const parsed = (() => {
-  const r = parseKey(keyBuffer);
-  return Array.isArray(r) ? r[0] : r;
-})();
+const parsed = keyBuffer;
 if (parsed instanceof Error) {
   console.error("git-ssh-wrapper: failed to parse private key:", parsed.message ?? parsed);
   process.exit(1);
