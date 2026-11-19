@@ -1,10 +1,19 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 /**
- * Read secrets from the active Cloudflare request environment.
- * Fall back to process.env for local Node.js development and tests.
+ * Read Worker variables/secrets at request time.
+ *
+ * OpenNext exposes Cloudflare runtime variables through process.env when
+ * nodejs_compat_populate_process_env is enabled. Keep the request env fallback
+ * for values exposed as Worker bindings, and retain process.env for local
+ * Node.js development.
  */
 export function getRuntimeEnv(name: string): string | undefined {
+  const processValue = process.env[name];
+  if (typeof processValue === "string" && processValue.length > 0) {
+    return processValue;
+  }
+
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
     const value = env[name];
@@ -12,6 +21,6 @@ export function getRuntimeEnv(name: string): string | undefined {
   } catch {
     // No Cloudflare request context in local Node.js development.
   }
-  const localValue = process.env[name];
-  return typeof localValue === "string" && localValue.length > 0 ? localValue : undefined;
+
+  return undefined;
 }
