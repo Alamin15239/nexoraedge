@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const db = getDb();
-    // Touch a real application table so this checks both the D1 binding and schema.
     await db.user.count();
 
     if (!isAuthConfigured()) {

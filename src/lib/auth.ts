@@ -1,32 +1,22 @@
 /* Server-side auth helpers: scrypt password hashing + HMAC-signed session tokens */
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb } from "./db";
 
 const SESSION_COOKIE = "nexora_session";
 export { SESSION_COOKIE };
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-function runtimeAuthSecret(): string | undefined {
-  try {
-    const { env } = getCloudflareContext();
-    const secret = (env as { AUTH_SECRET?: string }).AUTH_SECRET;
-    if (secret) return secret;
-  } catch {
-    // Outside a Cloudflare request context, use process.env for local Node.js.
-  }
-  return process.env.AUTH_SECRET;
-}
-
+// OpenNext exposes Cloudflare Worker runtime variables and secrets on process.env.
+// Do not read secrets from getCloudflareContext().env; that object is for bindings.
 export function isAuthConfigured(): boolean {
-  return Boolean(runtimeAuthSecret());
+  return Boolean(process.env.AUTH_SECRET);
 }
 
 function getSecret(): string {
-  const secret = runtimeAuthSecret();
+  const secret = process.env.AUTH_SECRET;
   if (!secret && process.env.NODE_ENV === "production") {
-    throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker");
+    throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker runtime variables and secrets");
   }
   return secret || "nexora-local-development-secret";
 }
@@ -87,7 +77,6 @@ export interface SessionUser {
   createdAt: Date;
 }
 
-/** Reads the session cookie in a Route Handler / Server Context and resolves the user. */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
