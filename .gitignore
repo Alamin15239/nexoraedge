@@ -72,4 +72,3 @@ db/*
 /prompt
 
 # SSH deploy key (never commit private keys)
-/deploy-keys
