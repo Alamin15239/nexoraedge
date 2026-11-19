@@ -2,17 +2,18 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { getDb } from "./db";
+import { getRuntimeEnv } from "./runtime-env";
 
 const SESSION_COOKIE = "nexora_session";
 export { SESSION_COOKIE };
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
 
 export function isAuthConfigured(): boolean {
-  return Boolean(process.env.AUTH_SECRET);
+  return Boolean(getRuntimeEnv("AUTH_SECRET"));
 }
 
 function getSecret(): string {
-  const secret = process.env.AUTH_SECRET;
+  const secret = getRuntimeEnv("AUTH_SECRET");
   if (!secret && process.env.NODE_ENV === "production") {
     throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker runtime variables and secrets");
   }
