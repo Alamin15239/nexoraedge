@@ -12,7 +12,7 @@ export function getDb(): PrismaClient {
     return new PrismaClient({ adapter: new PrismaD1(env.DB as D1Database) })
   } catch (error) {
     // Never silently route production traffic to a local SQLite file.
-    if (process.env.NODE_ENV === 'production') throw error
+    if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') throw error
 
     // Local Node.js development only.
     const req = createRequire(import.meta.url)
