@@ -1,6 +1,8 @@
 /* Generate d1-schema.sql (tables) and d1-seed.sql (admin + demo data) for
-   Cloudflare D1. Dates are stored as epoch milliseconds, matching Prisma's
-   SQLite storage format. Passwords use the same scrypt scheme as src/lib/auth.ts.
+   Cloudflare D1. Dates are stored as ISO-8601 TEXT in the exact format Prisma's
+   D1 adapter writes ("2026-05-19T08:51:59.241+00:00") — mixing formats in one
+   column breaks Prisma's DateTime deserialization. Passwords use the same
+   scrypt scheme as src/lib/auth.ts.
    Run: node scripts/gen-d1-seed.js   (set ADMIN_PASSWORD to customize) */
 import { execSync } from "node:child_process";
 import { randomBytes, scryptSync } from "node:crypto";
@@ -18,6 +20,12 @@ function id(prefix) {
 
 function esc(s) {
   return s.replace(/'/g, "''");
+}
+
+// Prisma's D1 adapter stores DateTime as ISO-8601 TEXT with a +00:00 offset;
+// seed data must use the identical format so column types stay uniform.
+function prismaTs(ts) {
+  return new Date(ts).toISOString().replace("Z", "+00:00");
 }
 
 // ---------- schema ----------
@@ -79,7 +87,7 @@ const demos = [
 const userRows = users
   .map(
     (u) =>
-      `  ('${u.id}', '${esc(u.email)}', '${esc(u.name)}', '${u.password}', '${u.role}', ${monthsAgoTs(6, 0)}, ${monthsAgoTs(6, 0)})`
+      `  ('${u.id}', '${esc(u.email)}', '${esc(u.name)}', '${u.password}', '${u.role}', '${prismaTs(monthsAgoTs(6, 0))}', '${prismaTs(monthsAgoTs(6, 0))}')`
   )
   .join(",\n");
 

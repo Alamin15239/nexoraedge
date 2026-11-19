@@ -1,5 +1,10 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  // Engine-less client (queryCompiler) — the officially recommended setup for
+  // edge runtimes like Cloudflare Workers. Its JS deserializer reads ISO-8601
+  // DateTime text correctly through the D1 driver adapter, unlike the WASM
+  // query engine which expects i64/f64 there.
+  engineType = "client"
 }
 
 datasource db {

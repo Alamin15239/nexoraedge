@@ -1,9 +1,6 @@
 // Cloudflare Workers configuration for OpenNext (@opennextjs/cloudflare).
-//
-// ACTION REQUIRED before deploying:
-//   1. Create a D1 database in the Cloudflare dashboard
-//      (Storage & Databases -> D1 SQL Database -> name: nexoraedge-db)
-//   2. Paste its Database ID below in place of PASTE_YOUR_D1_DATABASE_ID
+// The D1 binding "DB" points at the production database:
+//   https://dash.cloudflare.com -> Storage & Databases -> D1 -> nexoraedge-db
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nexoraedge",
@@ -18,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "nexoraedge-db",
-      "database_id": "PASTE_YOUR_D1_DATABASE_ID"
+      "database_id": "4eda27f7-87af-49b4-8802-f4075326e40d"
     }
   ],
   "observability": {

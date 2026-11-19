@@ -76,8 +76,9 @@ Test the exact production runtime locally: `npm run build:cf && npm run preview:
 
 ## Troubleshooting
 
-- **Build fails with "D1 database … not found"** → the `database_id` in `wrangler.jsonc` is still the placeholder; do Step 1.
+- **Build fails with "D1 database … not found"** → the `database_id` in `wrangler.jsonc` is wrong or still a placeholder; compare it with the D1 console.
 - **500 on login/checkout** → Worker **Logs** tab; almost always missing `AUTH_SECRET` or tables not created (Step 3).
+- **"Inconsistent column data" on DateTime fields** → the generator block in `prisma/schema.prisma` must keep `engineType = "client"`; the classic WASM engine cannot read ISO datetimes through the D1 adapter.
 - **"Interactive transactions are not supported"** → don't reintroduce `db.$transaction` — D1 can't run them; the checkout code uses sequential writes on purpose.
 - **After changing env vars** → redeploy (push anything, or Retry deployment).
 
