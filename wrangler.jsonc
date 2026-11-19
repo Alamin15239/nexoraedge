@@ -18,6 +18,10 @@
       "database_id": "4eda27f7-87af-49b4-8802-f4075326e40d"
     }
   ],
+  // Non-secret sender identity. RESEND_API_KEY and AUTH_SECRET stay dashboard-managed secrets.
+  "vars": {
+    "RESEND_FROM_EMAIL": "NexoraEdge <noreply@nexoraedge.digital>"
+  },
   "observability": {
     "enabled": true
   }
