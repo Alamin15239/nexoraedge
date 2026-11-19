@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import type { InvoiceItem } from "@/lib/types";
 
 export async function GET() {
   const sessionUser = await getSessionUser();
-  if (!sessionUser) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const db = getDb();
   const invoices = await db.invoice.findMany({
     where: { userId: sessionUser.id },
-    include: { user: { select: { id: true } } },
     orderBy: { createdAt: "desc" },
   });
 

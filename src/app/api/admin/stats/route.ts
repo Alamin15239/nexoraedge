@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import type { AdminStats, AdminMonthlyPoint } from "@/lib/types";
 
@@ -9,6 +9,7 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const db = getDb();
   const [customerCount, orderCount, invoices, domains, recentOrdersRaw, customersRaw] =
     await Promise.all([
       db.user.count({ where: { role: "CUSTOMER" } }),
@@ -29,17 +30,13 @@ export async function GET() {
     ]);
 
   const revenue = Math.round(invoices.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
-
-  // Revenue by month for the last 6 months
   const monthly: AdminMonthlyPoint[] = [];
   const now = new Date();
   for (let i = 5; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const inMonth = invoices.filter((inv) => {
-      const c = inv.createdAt;
-      return c.getFullYear() === d.getFullYear() && c.getMonth() === d.getMonth();
-    });
+    const inMonth = invoices.filter((inv) =>
+      inv.createdAt.getFullYear() === d.getFullYear() && inv.createdAt.getMonth() === d.getMonth()
+    );
     monthly.push({
       month: d.toLocaleString("en-US", { month: "short" }),
       revenue: Math.round(inMonth.reduce((s, inv) => s + inv.amount, 0) * 100) / 100,
@@ -57,7 +54,6 @@ export async function GET() {
     customerEmail: o.user.email,
     itemCount: o.items.length,
   }));
-
   const customers = customersRaw.map((c) => ({
     id: c.id,
     name: c.name,
@@ -77,6 +73,5 @@ export async function GET() {
     recentOrders,
     customerList: customers,
   };
-
   return NextResponse.json(stats);
 }

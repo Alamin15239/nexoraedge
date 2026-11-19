@@ -1,11 +1,19 @@
 /* Server-side auth helpers: scrypt password hashing + HMAC-signed session tokens */
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { db } from "./db";
+import { getDb } from "./db";
 
-const SECRET = process.env.AUTH_SECRET || "nexora-dev-secret";
-export const SESSION_COOKIE = "nexora_session";
+const SESSION_COOKIE = "nexora_session";
+export { SESSION_COOKIE };
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+
+function getSecret(): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker");
+  }
+  return secret || "nexora-local-development-secret";
+}
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
@@ -27,7 +35,7 @@ function b64url(input: string): string {
 }
 
 function sign(payload: string): string {
-  return createHmac("sha256", SECRET).update(payload).digest("base64url");
+  return createHmac("sha256", getSecret()).update(payload).digest("base64url");
 }
 
 export function createToken(userId: string): string {
@@ -70,11 +78,11 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!token) return null;
   const uid = verifyToken(token);
   if (!uid) return null;
-  const user = await db.user.findUnique({
+  const db = getDb();
+  return db.user.findUnique({
     where: { id: uid },
     select: { id: true, email: true, name: true, role: true, createdAt: true },
   });
-  return user;
 }
 
 export function sessionCookieOptions() {
@@ -83,6 +91,6 @@ export function sessionCookieOptions() {
     sameSite: "lax" as const,
     path: "/",
     maxAge: SESSION_MAX_AGE,
-    secure: false, // preview proxies terminate TLS; flip to true behind HTTPS-only deployment
+    secure: process.env.NODE_ENV === "production",
   };
 }

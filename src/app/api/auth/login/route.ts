@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { createToken, SESSION_COOKIE, sessionCookieOptions, verifyPassword } from "@/lib/auth";
 
 const schema = z.object({
@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const { email, password } = parsed.data;
+    const db = getDb();
 
     const user = await db.user.findUnique({ where: { email } });
     if (!user || !verifyPassword(password, user.password)) {
