@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Server, Globe2, ReceiptText, UserRound,
-  ArrowLeft, RefreshCw, Plus, CalendarClock, Wallet, LogOut,
+  ArrowLeft, RefreshCw, Plus, CalendarClock, Wallet, LogOut, Rocket,
 } from "lucide-react";
+import { SitesPanel } from "@/components/dashboard/sites-panel";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -21,11 +22,12 @@ import { formatUSD } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import type { InvoiceItem, ServiceItem } from "@/lib/types";
 
-type Tab = "overview" | "services" | "invoices" | "profile";
+type Tab = "overview" | "services" | "sites" | "invoices" | "profile";
 
 const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "services", label: "My services", icon: Server },
+  { id: "sites", label: "My sites", icon: Rocket },
   { id: "invoices", label: "Invoices", icon: ReceiptText },
   { id: "profile", label: "Profile", icon: UserRound },
 ];
@@ -292,6 +294,8 @@ export function Dashboard() {
               </CardContent>
             </Card>
           )}
+
+          {tab === "sites" && <SitesPanel />}
 
           {tab === "invoices" && (
             <Card className="border-white/10 bg-[#101624] max-w-5xl">

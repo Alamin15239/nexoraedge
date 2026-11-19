@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { TLDS, domainPrice, isDomainAvailable, isPremiumDomain, sanitizeDomainQuery } from "@/lib/products";
+import { TLDS, domainPrice, isPremiumDomain, sanitizeDomainQuery } from "@/lib/products";
+import { checkDomainAvailability } from "@/lib/domain-availability";
 import type { DomainResult } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const name = sanitizeDomainQuery(req.nextUrl.searchParams.get("q") ?? "");
@@ -9,19 +12,31 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Enter a name between 2 and 63 characters" }, { status: 400 });
   }
 
-  const results: DomainResult[] = TLDS.map((t) => {
-    const available = isDomainAvailable(name, t.tld);
-    return {
-      domain: `${name}${t.tld}`,
-      tld: t.tld,
-      available,
-      price: domainPrice(name, t.tld),
-      premium: available && isPremiumDomain(name),
-    };
-  });
+  // Real availability: RDAP + DNS-over-HTTPS per TLD, all in parallel.
+  const checks = await Promise.all(
+    TLDS.map(async (t) => {
+      const check = await checkDomainAvailability(name, t.tld);
+      const available = check.status === "available";
+      return {
+        domain: `${name}${t.tld}`,
+        tld: t.tld,
+        available,
+        status: check.status,
+        checkedVia: check.via,
+        price: domainPrice(name, t.tld),
+        premium: available && isPremiumDomain(name),
+      } satisfies DomainResult;
+    })
+  );
 
-  // available first, then by price
-  results.sort((a, b) => Number(b.available) - Number(a.available) || a.price - b.price);
+  const results = [...checks];
+  // available first (unknown last), then by price
+  results.sort(
+    (a, b) =>
+      (a.status === "unknown" ? 1 : 0) - (b.status === "unknown" ? 1 : 0) ||
+      Number(b.available) - Number(a.available) ||
+      a.price - b.price
+  );
 
-  return NextResponse.json({ name, results });
+  return NextResponse.json({ name, checked: true, results });
 }

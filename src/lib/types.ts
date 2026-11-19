@@ -12,8 +12,26 @@ export interface DomainResult {
   domain: string;
   tld: string;
   available: boolean;
+  status: "available" | "taken" | "unknown";
+  checkedVia: "rdap" | "dns" | "rdap+dns";
   price: number;
   premium: boolean;
+}
+
+export interface SiteItem {
+  id: string;
+  subdomain: string;
+  name: string;
+  repoUrl: string;
+  branch: string;
+  fileCount: number;
+  totalSize: number;
+  status: "ACTIVE" | "FAILED";
+  lastError: string | null;
+  warnings: string[];
+  url: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ServiceItem {

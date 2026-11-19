@@ -116,10 +116,18 @@ export function DomainSearch({ id, compact = false }: { id?: string; compact?: b
                     <span className="text-gradient font-semibold">{r.tld}</span>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {r.available ? (r.premium ? "Premium domain" : "1 year registration") : "Already registered"}
+                    {r.status === "unknown"
+                      ? "Could not verify right now"
+                      : r.available
+                        ? r.premium
+                          ? "Premium domain"
+                          : "1 year registration"
+                        : "Already registered"}
                   </p>
                 </div>
-                {r.available ? (
+                {r.status === "unknown" ? (
+                  <Badge variant="secondary" className="shrink-0 text-xs">Unknown</Badge>
+                ) : r.available ? (
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-semibold text-foreground">{formatUSD(r.price)}</span>
                     <Button
