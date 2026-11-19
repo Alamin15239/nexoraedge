@@ -1,14 +1,30 @@
 /* Server-side auth helpers: scrypt password hashing + HMAC-signed session tokens */
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb } from "./db";
 
 const SESSION_COOKIE = "nexora_session";
 export { SESSION_COOKIE };
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
+function runtimeAuthSecret(): string | undefined {
+  try {
+    const { env } = getCloudflareContext();
+    const secret = (env as { AUTH_SECRET?: string }).AUTH_SECRET;
+    if (secret) return secret;
+  } catch {
+    // Outside a Cloudflare request context, use process.env for local Node.js.
+  }
+  return process.env.AUTH_SECRET;
+}
+
+export function isAuthConfigured(): boolean {
+  return Boolean(runtimeAuthSecret());
+}
+
 function getSecret(): string {
-  const secret = process.env.AUTH_SECRET;
+  const secret = runtimeAuthSecret();
   if (!secret && process.env.NODE_ENV === "production") {
     throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker");
   }

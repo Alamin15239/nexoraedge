@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { isAuthConfigured } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +10,7 @@ export async function GET() {
     // Touch a real application table so this checks both the D1 binding and schema.
     await db.user.count();
 
-    const authConfigured = Boolean(process.env.AUTH_SECRET);
-    if (!authConfigured) {
+    if (!isAuthConfigured()) {
       return NextResponse.json(
         { status: "error", database: "connected", auth: "missing_AUTH_SECRET" },
         { status: 503 }
