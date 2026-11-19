@@ -4,9 +4,31 @@ import { getRuntimeEnv } from "./runtime-env";
 
 export type AuthEmailPurpose = "EMAIL_VERIFICATION" | "PASSWORD_RESET";
 
+/** Delivery failure carrying the actionable upstream reason for the UI. */
+export class EmailDeliveryError extends Error {
+  detail: string;
+  constructor(detail: string) {
+    super("Email delivery failed");
+    this.name = "EmailDeliveryError";
+    this.detail = detail;
+  }
+}
+
 function requiredEnv(name: string): string {
   const value = getRuntimeEnv(name)?.trim();
-  if (!value) throw new Error(`${name} is not configured`);
+  if (!value) {
+    if (name === "RESEND_FROM_EMAIL") {
+      throw new EmailDeliveryError(
+        'The RESEND_FROM_EMAIL variable is not set in Cloudflare (Worker → Settings → Variables and Secrets). Add it as "NexoraEdge <noreply@nexoraedge.digital>" (the domain must be verified in Resend first).'
+      );
+    }
+    if (name === "RESEND_API_KEY") {
+      throw new EmailDeliveryError(
+        "The RESEND_API_KEY secret is not set in Cloudflare (Worker → Settings → Variables and Secrets). Add the key from resend.com/api-keys, then redeploy."
+      );
+    }
+    throw new EmailDeliveryError(`${name} is not configured`);
+  }
   return value;
 }
 
@@ -32,9 +54,28 @@ export async function sendResendEmail(input: {
     body: JSON.stringify({ from, to: [input.to], subject: input.subject, html: input.html }),
   });
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    console.error("Resend email request failed", response.status, detail.slice(0, 500));
-    throw new Error("Email delivery failed");
+    const body = await response.text().catch(() => "");
+    console.error("Resend email request failed", response.status, body.slice(0, 500));
+
+    let upstream = body.slice(0, 300) || `Resend API responded ${response.status}`;
+    try {
+      const parsed = JSON.parse(body) as { message?: string; name?: string };
+      if (parsed?.message) upstream = parsed.message;
+    } catch {
+      /* keep raw text */
+    }
+
+    if (response.status === 401 || /api[_ ]?key/i.test(upstream)) {
+      upstream = `Resend rejected the API key (401). Check that RESEND_API_KEY in Cloudflare is the current key from resend.com/api-keys. (${upstream})`;
+    } else if (
+      response.status === 403 ||
+      /only send testing emails|restricted/i.test(upstream)
+    ) {
+      upstream =
+        "Resend can only send testing emails to your own account address until the sending domain is verified. Verify nexoraedge.digital in Resend (Domains → add → copy the DNS records into Cloudflare → Verify), make sure RESEND_FROM_EMAIL uses @nexoraedge.digital, and redeploy.";
+    }
+
+    throw new EmailDeliveryError(upstream);
   }
 }
 

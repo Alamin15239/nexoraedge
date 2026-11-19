@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { issueAuthEmailToken } from "@/lib/email";
+import { issueAuthEmailToken, EmailDeliveryError } from "@/lib/email";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
@@ -20,6 +20,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Please wait one minute before requesting another verification email." }, { status: 429 });
     }
     console.error("resend verification failed", error);
-    return NextResponse.json({ error: "Could not send the verification email. Please try again later." }, { status: 503 });
+    const detail = error instanceof EmailDeliveryError ? error.detail : undefined;
+    return NextResponse.json(
+      { error: "Could not send the verification email. Please try again later.", detail },
+      { status: 503 }
+    );
   }
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { issueAuthEmailToken } from "@/lib/email";
+import { issueAuthEmailToken, EmailDeliveryError } from "@/lib/email";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
@@ -16,7 +16,14 @@ export async function POST(req: NextRequest) {
         await issueAuthEmailToken(db, user, "PASSWORD_RESET", req.nextUrl.origin);
       } catch (error) {
         console.error("password reset email failed", error);
-        // Keep the response indistinguishable from an unknown email.
+        // Still no user enumeration: the response text stays identical, but a
+        // configuration problem is surfaced separately so the cause is visible.
+        if (error instanceof EmailDeliveryError) {
+          return NextResponse.json(
+            { message: "If an account exists for that address, a password reset link has been sent.", detail: error.detail },
+            { status: 503 }
+          );
+        }
       }
     }
     return NextResponse.json({ message: "If an account exists for that address, a password reset link has been sent." });

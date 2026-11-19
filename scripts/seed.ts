@@ -1,8 +1,15 @@
-/* Seed NexoraEdge: admin account + demo customers, orders and invoices */
+/* Seed NexoraEdge: admin account + demo customers, orders and invoices
+   Local Node only (better-sqlite3 driver adapter; production D1 is seeded
+   via d1-seed.sql instead — the engine-less client requires an adapter). */
 import { PrismaClient } from "@prisma/client";
+import { PrismaBetterSQLite3 } from "@prisma/adapter-better-sqlite3";
 import { randomBytes, scryptSync } from "crypto";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaBetterSQLite3({
+    url: process.env.DATABASE_URL || "file:./db/custom.db",
+  }),
+});
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
