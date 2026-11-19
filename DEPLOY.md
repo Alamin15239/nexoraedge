@@ -27,11 +27,11 @@ Once the D1 ID is in `wrangler.jsonc` and pushed, the build deploys automaticall
 ## Step 3 — Create the tables + admin account
 
 1. (Recommended) set your own admin password first, on your machine:
-   `ADMIN_PASSWORD="YourStrongPassword!" node scripts/gen-d1-seed.js`
+   `ADMIN_PASSWORD="Use-A-unique-password-at-least-16-chars" node scripts/gen-d1-seed.js`
    (regenerates `d1-seed.sql`; default password if skipped: `NexoraAdmin2026!`)
 2. Dashboard → **nexoraedge-db → Console**:
    - paste the full contents of `d1-schema.sql` → Run
-   - paste the full contents of `d1-seed.sql` → Run (admin + 4 demo customers + 10 demo orders; skip if you want an empty store)
+   - paste the full contents of `d1-seed.sql` → Run (admin with your custom password + 4 demo customers + 10 demo orders; run only on a fresh database)
 
 ## Step 4 — Add the AUTH_SECRET
 
