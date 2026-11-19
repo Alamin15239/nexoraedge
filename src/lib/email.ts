@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { getRuntimeEnv } from "./runtime-env";
 
 export type AuthEmailPurpose = "EMAIL_VERIFICATION" | "PASSWORD_RESET";
 
 function requiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
+  const value = getRuntimeEnv(name)?.trim();
   if (!value) throw new Error(`${name} is not configured`);
   return value;
 }
