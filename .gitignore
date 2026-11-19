@@ -66,3 +66,6 @@ db/*
 /mini-services
 /tests
 /prompt
+
+# SSH deploy key (never commit private keys)
+/deploy-keys
