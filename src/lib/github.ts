@@ -62,7 +62,7 @@ async function ghFetch(path: string, token: string | null, ms = 12000): Promise<
   }
   if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
     throw new GhError(
-      "GitHub API rate limit reached (60 requests/hour for anonymous traffic). Connect a token in the Git panel or wait a bit.",
+      "GitHub API rate limit reached — anonymous requests share 60/hour across this platform's IP, so they run out fast. Click Connect under “Personal access token” to save a token (5,000 requests/hour), or wait about an hour and retry.",
       429
     );
   }
@@ -115,11 +115,12 @@ export function usernameProblem(username: string): string | null {
   return null;
 }
 
-/** Validate a username exists (public profile). */
-export async function validateUsername(username: string): Promise<GhAccount> {
+/** Validate a username exists (public profile). A token raises the shared
+    anonymous rate limit to a per-account 5,000/hour — pass one when available. */
+export async function validateUsername(username: string, token?: string | null): Promise<GhAccount> {
   const problem = usernameProblem(username);
   if (problem) throw new GhError(problem, 400);
-  const res = await ghFetch(`/users/${encodeURIComponent(username)}`, null);
+  const res = await ghFetch(`/users/${encodeURIComponent(username)}`, token ?? null);
   if (res.status === 404) {
     throw new GhError(
       `GitHub user "${username}" not found — check the spelling (usernames are the name after github.com/, not your email)`,
@@ -164,11 +165,12 @@ export async function listReposForToken(token: string): Promise<GhRepo[]> {
   return (data ?? []).map(mapRepo);
 }
 
-/** Public repos of a user or organisation. */
-export async function listPublicRepos(owner: string): Promise<GhRepo[]> {
+/** Public repos of a user or organisation. A token avoids the shared
+    anonymous rate limit (60/hour per IP) without changing the result. */
+export async function listPublicRepos(owner: string, token?: string | null): Promise<GhRepo[]> {
   const data = await ghJson<ApiRepo[]>(
     `/users/${encodeURIComponent(owner)}/repos?per_page=100&sort=pushed&type=owner`,
-    null
+    token ?? null
   );
   return (data ?? []).map(mapRepo);
 }

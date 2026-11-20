@@ -241,6 +241,12 @@ export function SitesPanel() {
   }
 
   async function connect(withToken: boolean) {
+    // A typed token always wins: anonymous GitHub requests share 60/hour
+    // across this platform's IP, so the username-only path dies fast.
+    if (!withToken && token.trim()) {
+      withToken = true;
+      toast.info("Using your personal access token — it has a far higher rate limit than anonymous lookups.");
+    }
     if (!withToken) {
       // Instant client-side guard — the classic mistake is typing an email.
       const problem = usernameProblem(username);
@@ -564,7 +570,7 @@ export function SitesPanel() {
                       {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground/70">Your GitHub username — the name after github.com/ — not your email address.</p>
+                  <p className="text-xs text-muted-foreground/70">Your GitHub username — the name after github.com/ — not your email address. Anonymous lookups are rate-limited by GitHub, so a token below is the reliable path.</p>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm text-muted-foreground">Personal access token <span className="text-xs">(private repos · ghp_…)</span></label>
@@ -584,7 +590,7 @@ export function SitesPanel() {
                   </div>
                 </div>
                 <p className="sm:col-span-2 text-xs text-muted-foreground">
-                  Tokens are stored on your NexoraEdge account and used only to read repositories — they are never shown again after saving.
+                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Tokens are stored on your NexoraEdge account and used only to read repositories — they are never shown again after saving.
                 </p>
               </div>
             )}

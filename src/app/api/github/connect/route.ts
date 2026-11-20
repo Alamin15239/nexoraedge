@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { validateToken, validateUsername, GhError } from "@/lib/github";
+import { getUserToken, validateToken, validateUsername, GhError } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,10 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ connected: true, ghUser: account.login, hasPrivateAccess: true });
     }
-    const account = await validateUsername(username);
+    // Reuse the saved token when present: anonymous lookups share 60 req/hour
+    // across this platform's egress IP and are effectively always exhausted.
+    const saved = await getUserToken(db, sessionUser.id).catch(() => null);
+    const account = await validateUsername(username, saved);
     return NextResponse.json({ connected: true, ghUser: account.login, hasPrivateAccess: false });
   } catch (error) {
     const message = error instanceof GhError ? error.message : "Could not verify the GitHub account";
