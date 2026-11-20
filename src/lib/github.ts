@@ -314,20 +314,50 @@ export async function dispatchWorkflow(
   inputs: Record<string, string>,
   token: string
 ): Promise<void> {
-  const res = await ghFetch(
-    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${workflowFile}/dispatches`,
-    token,
-    15000
-  );
-  if (res.status === 403 || res.status === 404) {
+  // workflow_dispatch is POST-only (204 on success). A workflow file that was
+  // just installed can 404 until Actions indexes it — retry through that window.
+  const url = `${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${workflowFile}/dispatches`;
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await sleep(attempt * 2000); // 2s, 4s backoff
+    let res: Response | null = null;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { ...headers(token), "content-type": "application/json" },
+        body: JSON.stringify({ ref, inputs }),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new GhError("Could not reach github.com while dispatching the build — try again", 503);
+    }
+    lastStatus = res.status;
+    if (res.status === 204) return;
+    if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
+      throw new GhError(
+        "GitHub API rate limit reached while dispatching — wait about an hour or reconnect a token (5,000 requests/hour).",
+        429
+      );
+    }
+    if (res.status === 403) {
+      throw new GhError(
+        "GitHub refused to dispatch the build — your token needs the workflow scope (classic token with repo + workflow), and Actions must be enabled on this repository.",
+        403
+      );
+    }
+    if (res.status !== 404) break; // only the indexing race is worth retrying
+  }
+  if (lastStatus === 404) {
     throw new GhError(
-      "GitHub refused to dispatch the build — your token needs repo + workflow scopes, and Actions must be enabled on this repository.",
-      res.status === 404 ? 404 : 403
+      "GitHub could not find the build workflow to dispatch (404) — Actions may still be indexing the newly installed file. Redeploy in a minute, and check Actions is enabled on this repository.",
+      404
     );
   }
-  if (!res.ok && res.status !== 204) {
-    throw new GhError(`GitHub API returned ${res.status} while dispatching the build`, res.status);
-  }
+  throw new GhError(`GitHub API returned ${lastStatus} while dispatching the build`, lastStatus);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export interface GhRun {
