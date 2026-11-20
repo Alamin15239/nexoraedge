@@ -34,7 +34,7 @@ export async function GET() {
       const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
       for (const row of building) {
         cfCtx.waitUntil(advanceRemoteBuild(db, row.id, ghToken));
-        cfCtx.waitUntil(advanceOciBuild(db, row.id));
+        cfCtx.waitUntil(advanceOciBuild(db, row.id, ghToken));
       }
     } catch {
       // no Cloudflare context (local dev) — the next poll retries

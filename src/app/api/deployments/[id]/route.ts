@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const { ctx: cfCtx } = getCloudflareContext();
       const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
       cfCtx.waitUntil(advanceRemoteBuild(db, id, ghToken));
-      cfCtx.waitUntil(advanceOciBuild(db, id));
+      cfCtx.waitUntil(advanceOciBuild(db, id, ghToken));
     } catch {
       // no Cloudflare context (local dev) — the next poll retries
     }

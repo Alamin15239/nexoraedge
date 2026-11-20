@@ -106,9 +106,13 @@ const expected = {
   workflow: "nexora-oci-build.yml",
 };
 
-// Stub the JWKS endpoint before any verification happens.
+// Stub the JWKS endpoint (and api.github.com for the watchdog mirror) before
+// any verification happens.
 const realFetch = globalThis.fetch;
 let jwksFetches = 0;
+// Watchdog stub state — section 4/5 tests set these per check.
+let ghRunStatus = "in_progress";
+let ghRunConclusion: string | null = null;
 globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url === "https://token.actions.githubusercontent.com/.well-known/jwks") {
@@ -117,6 +121,42 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
       status: 200,
       headers: { "content-type": "application/json" },
     });
+  }
+  if (url.includes("api.github.com") && url.includes("/actions/runs")) {
+    if (url.includes("/jobs")) {
+      return new Response(
+        JSON.stringify({
+          jobs: [
+            {
+              name: "build",
+              status: ghRunStatus === "completed" ? "completed" : "in_progress",
+              conclusion: ghRunConclusion,
+              steps: [
+                { name: "Check out the exact commit", conclusion: "success" },
+                { name: "Build and push the image", conclusion: ghRunConclusion === "failure" ? "failure" : null },
+              ],
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        workflow_runs: [
+          {
+            id: 99,
+            name: "NexoraEdge OCI Build",
+            status: ghRunStatus,
+            conclusion: ghRunConclusion,
+            html_url: "https://github.com/Alamin15239/Fleet-Manager-System/actions/runs/99",
+            run_number: 7,
+            created_at: new Date(Date.now() - 90_000).toISOString(),
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
   }
   return realFetch(input as RequestInfo, init);
 }) as typeof fetch;
@@ -233,7 +273,10 @@ const site = await db.site.create({
 });
 const mkDeployment = async () =>
   db.deployment.create({
-    data: { userId: user.id, siteId: site.id, owner: "Alamin15239", repo: "Fleet-Manager-System", repoUrl: "x", branch: "main", status: "BUILDING" },
+    data: {
+      userId: user.id, siteId: site.id, owner: "Alamin15239", repo: "Fleet-Manager-System", repoUrl: "x", branch: "main",
+      status: "BUILDING", commitSha: COMMIT, commitMessage: "test",
+    },
   });
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
 
@@ -242,7 +285,7 @@ await check("times out when the marker is older than 30 minutes", async () => {
   await db.deploymentLog.create({
     data: { deploymentId: dep.id, level: "step", message: `[oci] dispatched at 2026-01-01T00:00:00Z on commit ${COMMIT.slice(0, 7)}`, createdAt: minutesAgo(31) },
   });
-  await advanceOciBuild(db, dep.id);
+  await advanceOciBuild(db, dep.id, null);
   const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
   if (after.status !== "FAILED") throw new Error(`status: ${after.status}`);
   if (!after.error?.includes("timed out")) throw new Error(`error: ${after.error}`);
@@ -254,7 +297,7 @@ await check("stays BUILDING and logs progress under the timeout", async () => {
   await db.deploymentLog.create({
     data: { deploymentId: dep.id, level: "step", message: `[oci] dispatched at 2026-01-01T00:00:00Z on commit ${COMMIT.slice(0, 7)}`, createdAt: minutesAgo(5) },
   });
-  await advanceOciBuild(db, dep.id);
+  await advanceOciBuild(db, dep.id, null);
   const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
   if (after.status !== "BUILDING") throw new Error(`status: ${after.status}`);
   const logs = await db.deploymentLog.findMany({ where: { deploymentId: dep.id } });
@@ -265,7 +308,7 @@ await check("no-ops for deployments without an OCI marker", async () => {
   await db.deploymentLog.create({
     data: { deploymentId: dep.id, level: "info", message: "Queued — waiting for a NexoraEdge build runner…", createdAt: minutesAgo(60) },
   });
-  await advanceOciBuild(db, dep.id);
+  await advanceOciBuild(db, dep.id, null);
   const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
   if (after.status !== "BUILDING") throw new Error(`status: ${after.status}`);
 });
@@ -275,9 +318,41 @@ await check("no-ops for non-BUILDING deployments", async () => {
   await db.deploymentLog.create({
     data: { deploymentId: dep.id, level: "step", message: `[oci] dispatched at 2026-01-01T00:00:00Z`, createdAt: minutesAgo(31) },
   });
-  await advanceOciBuild(db, dep.id);
+  await advanceOciBuild(db, dep.id, null);
   const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
   if (after.status !== "IMAGE_READY") throw new Error(`status: ${after.status}`);
+});
+
+// --- 5. GitHub mirroring (token present, stubbed api.github.com) ---
+console.log("5. GitHub Actions mirroring");
+await check("mirrors run status + current step while building", async () => {
+  ghRunStatus = "in_progress";
+  ghRunConclusion = null;
+  const dep = await mkDeployment();
+  await db.deploymentLog.create({
+    data: { deploymentId: dep.id, level: "step", message: `[oci] dispatched at 2026-01-01T00:00:00Z on commit ${COMMIT.slice(0, 7)}`, createdAt: minutesAgo(2) },
+  });
+  await advanceOciBuild(db, dep.id, "ghp_testtoken");
+  const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
+  if (after.status !== "BUILDING") throw new Error(`status: ${after.status}`);
+  const logs = await db.deploymentLog.findMany({ where: { deploymentId: dep.id } });
+  if (!logs.some((l) => l.message.includes("GitHub Actions run #99") && l.message.includes("in_progress"))) {
+    throw new Error("run transition not logged");
+  }
+  if (!logs.some((l) => l.message === "OCI step: Build and push the image")) throw new Error("current step not logged");
+});
+await check("fails immediately on run failure with the failed step + link", async () => {
+  ghRunStatus = "completed";
+  ghRunConclusion = "failure";
+  const dep = await mkDeployment();
+  await db.deploymentLog.create({
+    data: { deploymentId: dep.id, level: "step", message: `[oci] dispatched at 2026-01-01T00:00:00Z on commit ${COMMIT.slice(0, 7)}`, createdAt: minutesAgo(2) },
+  });
+  await advanceOciBuild(db, dep.id, "ghp_testtoken");
+  const after = await db.deployment.findUniqueOrThrow({ where: { id: dep.id } });
+  if (after.status !== "FAILED") throw new Error(`status: ${after.status}`);
+  if (!after.error?.includes("(failed step: Build and push the image)")) throw new Error(`error: ${after.error}`);
+  if (!after.error?.includes("actions/runs/99")) throw new Error("log link missing");
 });
 
 await db.$disconnect();

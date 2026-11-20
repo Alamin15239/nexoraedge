@@ -19,7 +19,7 @@
    the dashboard says the image is ready, not that the app is served. */
 
 import type { PrismaClient } from "@prisma/client";
-import { dispatchWorkflow, getFileContents, putFileContents } from "@/lib/github";
+import { dispatchWorkflow, getFileContents, getRunJobs, listWorkflowRunsForSha, putFileContents } from "@/lib/github";
 import { ENV_PATH, envScript } from "@/lib/remote-build";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 import { getRuntimeEnv } from "@/lib/runtime-env";
@@ -292,8 +292,13 @@ export async function startOciBuild(ctx: RemoteCtx, opts: OciDispatchOpts): Prom
  * Called from GET /api/deployments and GET /api/deployments/[id] alongside
  * advanceRemoteBuild (each no-ops without its own marker). Throttled by the
  * newest log line, same as the static-build state machine.
+ *
+ * With a GitHub token it mirrors what the Actions page shows into the
+ * deployment log: run status transitions, the current job step, immediate
+ * failure with the failed step name + log link, and a missing-callback alarm
+ * when the run succeeded but NexoraEdge never heard back.
  */
-export async function advanceOciBuild(db: PrismaClient, deploymentId: string): Promise<void> {
+export async function advanceOciBuild(db: PrismaClient, deploymentId: string, token: string | null): Promise<void> {
   const ctx: RemoteCtx = { db, deploymentId };
   const deployment = await db.deployment.findUnique({ where: { id: deploymentId } });
   if (!deployment) return;
@@ -311,6 +316,39 @@ export async function advanceOciBuild(db: PrismaClient, deploymentId: string): P
 
   // Prime the throttle gate (debug lines are filtered from client responses).
   await deployLog(ctx, "debug", `poll at ${new Date().toISOString()}`);
+
+  // Mirror the GitHub Actions run into the deployment log.
+  if (token && deployment.commitSha) {
+    const runs = await listWorkflowRunsForSha(deployment.owner, deployment.repo, deployment.commitSha, token).catch(() => null);
+    if (runs) {
+      const run = runs
+        .filter((r) => Date.parse(r.createdAt) >= dispatchedAt - 30000)
+        .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchedAt) - Math.abs(Date.parse(b.createdAt) - dispatchedAt))[0];
+      if (run) {
+        await logRunTransition(ctx, run);
+        if (run.status === "completed") {
+          if (run.conclusion === "failure" || run.conclusion === "cancelled") {
+            await failWithStep(ctx, deployment, run, token);
+            return;
+          }
+          if (run.conclusion === "success") {
+            const successSeen = await lastLogStartingWith(db, deploymentId, `GitHub Actions run #${run.id}`);
+            const seenAgo = successSeen ? Date.now() - successSeen.createdAt.getTime() : 0;
+            if (seenAgo > 3 * 60 * 1000) {
+              await failOci(
+                db,
+                deploymentId,
+                `The image finished building on GitHub Actions, but its verified callback never reached NexoraEdge within 3 minutes — check NEXORA_API/DNS in the workflow. Run: ${run.htmlUrl}`
+              );
+              return;
+            }
+          }
+        } else if (token) {
+          await logCurrentStep(ctx, deployment, run, token);
+        }
+      }
+    }
+  }
 
   const elapsed = Date.now() - dispatchedAt;
   if (elapsed > OCI_TIMEOUT_MS) {
@@ -332,6 +370,49 @@ export async function advanceOciBuild(db: PrismaClient, deploymentId: string): P
   if (!lastProgress || Date.now() - lastProgress.createdAt.getTime() > PROGRESS_LOG_EVERY_MS) {
     await deployLog(ctx, "info", progress);
   }
+}
+
+/** Log the run status only when it actually changed. */
+async function logRunTransition(ctx: RemoteCtx, run: { id: number; runNumber: number; status: string }): Promise<void> {
+  const prefix = `GitHub Actions run #${run.id}`;
+  const last = await lastLogStartingWith(ctx.db, ctx.deploymentId, prefix);
+  if (last?.message.includes(`: ${run.status} `)) return;
+  await deployLog(ctx, "info", `${prefix} ("${run.runNumber}"): ${run.status} — NexoraEdge is watching it for you…`);
+}
+
+/** Log the current in-progress step of the build job, only when it changes. */
+async function logCurrentStep(
+  ctx: RemoteCtx,
+  deployment: { owner: string; repo: string },
+  run: { id: number },
+  token: string
+): Promise<void> {
+  const jobs = await getRunJobs(deployment.owner, deployment.repo, run.id, token).catch(() => []);
+  const job = jobs[0];
+  if (!job) return;
+  const current = [...job.steps].reverse().find((s) => s.conclusion === null)?.name ?? job.steps[0]?.name;
+  if (!current) return;
+  const last = await lastLogStartingWith(ctx.db, ctx.deploymentId, "OCI step: ");
+  if (last?.message === `OCI step: ${current}`) return;
+  await deployLog(ctx, "info", `OCI step: ${current}`);
+}
+
+/** Immediate honest failure with the failed step name and the Actions log link. */
+async function failWithStep(
+  ctx: RemoteCtx,
+  deployment: { owner: string; repo: string },
+  run: { id: number; runNumber: number; conclusion: string | null; htmlUrl: string },
+  token: string
+): Promise<void> {
+  let stepHint = "";
+  const jobs = await getRunJobs(deployment.owner, deployment.repo, run.id, token).catch(() => []);
+  const failedStep = jobs.flatMap((j) => j.steps.filter((s) => s.conclusion === "failure").map((s) => s.name))[0];
+  if (failedStep) stepHint = ` (failed step: ${failedStep})`;
+  await failOci(
+    ctx.db,
+    ctx.deploymentId,
+    `GitHub Actions OCI build ${run.conclusion ?? "failed"}${stepHint}. Full logs: ${run.htmlUrl}`
+  );
 }
 
 async function lastLogStartingWith(db: PrismaClient, deploymentId: string, prefix: string) {
