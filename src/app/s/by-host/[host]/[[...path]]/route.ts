@@ -10,6 +10,7 @@ import { getDb } from "@/lib/db";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { normalizeDomain } from "@/lib/domains";
 import { serveSiteFiles } from "@/lib/site-serving";
+import { serveContainerSite } from "@/lib/container-serving";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,14 @@ function domainPending(domain: string): Response {
   );
 }
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ host: string; path?: string[] }> }) {
+function siteNotLive(siteName: string): Response {
+  return new Response(
+    `<!doctype html><html><body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0"><div style="text-align:center"><h1>404</h1><p>Container app <strong>${siteName}</strong> is not live yet.</p></div></body></html>`,
+    { status: 404, headers: { "content-type": "text/html; charset=utf-8" } }
+  );
+}
+
+export async function GET(req: NextRequest, ctx: { params: Promise<{ host: string; path?: string[] }> }) {
   const { host: rawHost, path } = await ctx.params;
   const domain = normalizeDomain(decodeURIComponent(rawHost));
   const db = getDb();
@@ -28,9 +36,16 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ host: stri
 
   const row = await db.siteDomain.findUnique({
     where: { domain },
-    select: { id: true, status: true, siteId: true, site: { select: { name: true, status: true } } },
+    select: { id: true, status: true, siteId: true, site: { select: { name: true, status: true, runtime: true } } },
   });
   if (!row || (row.status !== "VERIFIED" && row.status !== "ACTIVE")) return domainPending(domain);
+
+  // Container sites (phase 2): LIVE → boot-on-request + proxy through the ALB.
+  if (row.site.runtime === "CONTAINER") {
+    if (row.site.status !== "LIVE") return siteNotLive(row.site.name);
+    return serveContainerSite(db, req, row.siteId, row.site.name);
+  }
+
   if (row.site.status !== "ACTIVE") return serveSiteFiles(db, row.siteId, path ?? [], row.site.name);
 
   // First real traffic on a VERIFIED domain — mark it ACTIVE.

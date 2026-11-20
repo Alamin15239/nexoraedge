@@ -135,6 +135,14 @@ async function run(db: PrismaClient) {
   // name" once they exist — that is the idempotency signal here.
   await addColumnIfMissing(db, `ALTER TABLE "Deployment" ADD COLUMN "imageRef" TEXT`);
   await addColumnIfMissing(db, `ALTER TABLE "Deployment" ADD COLUMN "imageDigest" TEXT`);
+
+  // Container runtime (0005_container_runtime.sql): per-site runtime columns.
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "runtime" TEXT NOT NULL DEFAULT 'STATIC'`);
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "runtimeState" TEXT`);
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "lastRequestAt" DATETIME`);
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "awsTargetGroupArn" TEXT`);
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "awsRuleArn" TEXT`);
+  await addColumnIfMissing(db, `ALTER TABLE "Site" ADD COLUMN "awsTaskArn" TEXT`);
 }
 
 async function addColumnIfMissing(db: PrismaClient, sql: string): Promise<void> {

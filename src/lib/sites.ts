@@ -18,6 +18,8 @@ export function toSiteItem(site: {
   fileCount: number;
   totalSize: number;
   status: string;
+  runtime?: string | null;
+  runtimeState?: string | null;
   lastError: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -37,7 +39,14 @@ export function toSiteItem(site: {
           ? "BUILDING"
           : site.status === "IMAGE_READY"
             ? "IMAGE_READY"
-            : "ACTIVE",
+            : site.status === "LIVE"
+              ? "LIVE"
+              : "ACTIVE",
+    runtime: site.runtime === "CONTAINER" ? "CONTAINER" : "STATIC",
+    runtimeState:
+      site.runtimeState === "STOPPED" || site.runtimeState === "STARTING" || site.runtimeState === "RUNNING"
+        ? site.runtimeState
+        : null,
     lastError: site.lastError,
     warnings: [],
     url: `/s/${site.subdomain}`,

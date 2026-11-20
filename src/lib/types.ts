@@ -26,7 +26,11 @@ export interface SiteItem {
   branch: string;
   fileCount: number;
   totalSize: number;
-  status: "ACTIVE" | "FAILED" | "BUILDING" | "IMAGE_READY";
+  status: "ACTIVE" | "FAILED" | "BUILDING" | "IMAGE_READY" | "LIVE";
+  // Container runtime (phase 2): CONTAINER sites run on AWS Fargate with
+  // scale-to-zero; runtimeState tracks the task (STOPPED/STARTING/RUNNING).
+  runtime: "STATIC" | "CONTAINER";
+  runtimeState: "STOPPED" | "STARTING" | "RUNNING" | null;
   lastError: string | null;
   warnings: string[];
   url: string;
@@ -40,6 +44,7 @@ export type DeploymentStatusValue =
   | "DEPLOYING"
   | "SUCCESS"
   | "IMAGE_READY"
+  | "LIVE"
   | "FAILED"
   | "CANCELED";
 

@@ -16,6 +16,8 @@ import { ensureSitesSchema } from "@/lib/sites-schema";
 import { verifyGitHubOidc, OidcError } from "@/lib/oidc";
 import { OCI_AUDIENCE, OCI_CALLBACK_MARKER, OCI_WORKFLOW_PATH } from "@/lib/oci-build";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
+import { provisionSiteRuntime } from "@/lib/fargate";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -98,10 +100,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw error;
   }
 
-  // 3. Finalize: record the image and end the deployment honestly.
+  // 3. Finalize: record the image, then provision the Fargate runtime (phase 2).
   await deployLog(logCtx, "step", `Verified OCI build callback from GitHub Actions (run ${runId || "?"})`);
   await deployLog(logCtx, "info", `Container image built and pushed: ${imageRef}@${digestPart}`);
-  await deployLog(logCtx, "info", "The image is recorded — running it needs a container runtime, coming soon to NexoraEdge.");
 
   await db.deployment.update({
     where: { id },
@@ -110,6 +111,17 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   await db.site
     .update({ where: { id: deployment.siteId }, data: { status: "IMAGE_READY", lastError: null } })
     .catch(() => undefined);
+
+  // 4. Provision on AWS Fargate (scale-to-zero): SSM auth, task definition,
+  //    target group + ALB rule → deployment LIVE, site parked at STOPPED.
+  //    waitUntil keeps the HTTP response fast; failures land in the log.
+  try {
+    const { ctx: cfCtx } = getCloudflareContext();
+    cfCtx.waitUntil(provisionSiteRuntime(db, id, deployment.siteId, deployment.userId));
+  } catch {
+    // no Cloudflare context (local dev) — run detached, best effort
+    void provisionSiteRuntime(db, id, deployment.siteId, deployment.userId).catch(() => undefined);
+  }
 
   return NextResponse.json({ ok: true, status: "IMAGE_READY" });
 }

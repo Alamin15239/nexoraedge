@@ -71,7 +71,7 @@ export function toDeploymentItem(
     finishedAt: d.finishedAt?.toISOString() ?? null,
     siteSubdomain: sub,
     siteName: d.site?.name ?? null,
-    url: sub && d.status === "SUCCESS" ? `/s/${sub}` : null,
+    url: sub && (d.status === "SUCCESS" || d.status === "LIVE") ? `/s/${sub}` : null,
   };
 }
 

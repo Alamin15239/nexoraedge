@@ -64,6 +64,7 @@ function StatusChip({ status, big }: { status: DeploymentStatusValue; big?: bool
     DEPLOYING: { label: "Deploying", className: "bg-cyan-400/10 text-cyan-300 border-cyan-400/30", pulse: true },
     SUCCESS: { label: "Ready", className: "bg-emerald-400/10 text-emerald-300 border-emerald-400/30" },
     IMAGE_READY: { label: "Image ready", className: "bg-violet-400/10 text-violet-300 border-violet-400/30" },
+    LIVE: { label: "Live", className: "bg-emerald-400/10 text-emerald-300 border-emerald-400/30" },
     FAILED: { label: "Failed", className: "bg-rose-400/10 text-rose-300 border-rose-400/30" },
     CANCELED: { label: "Canceled", className: "bg-white/5 text-slate-400 border-white/10" },
   };
@@ -397,6 +398,34 @@ export function SitesPanel() {
     }
   }
 
+  async function runtimeControl(site: SiteItem, action: "start" | "stop") {
+    setBusyId(site.id);
+    try {
+      const res = await fetch(`/api/account/sites/${site.id}/runtime`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? `Could not ${action} the app`);
+        return;
+      }
+      toast.success(
+        action === "start"
+          ? data.state === "RUNNING"
+            ? "App is running"
+            : "App starting — the first visit may take up to a minute"
+          : "App stopped — no runtime charges until the next visit"
+      );
+      await loadLists();
+    } catch {
+      toast.error("Network error — please try again");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function removeSite(site: SiteItem) {
     setBusyId(site.id);
     try {
@@ -508,6 +537,21 @@ export function SitesPanel() {
                 <p className="mt-1.5 text-xs text-violet-200/60">
                   Running the image (live site) needs a container runtime — coming soon to NexoraEdge. For now the
                   built image is safely stored in GHCR.
+                </p>
+              </div>
+            )}
+            {deployment?.status === "LIVE" && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" /> Live on AWS Fargate (scale-to-zero)
+                </p>
+                {deployment.url && (
+                  <Button size="sm" onClick={() => window.open(deployment.url!, "_blank")} className="bg-emerald-500 hover:bg-emerald-400 text-white border-0 font-semibold">
+                    Visit site <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                  </Button>
+                )}
+                <p className="w-full text-xs text-emerald-200/60">
+                  The container starts on your first visit (~30–60s wake page) and stops again from the site list — stopped tasks cost $0.
                 </p>
               </div>
             )}
@@ -634,7 +678,7 @@ export function SitesPanel() {
                   </div>
                 </div>
                 <p className="sm:col-span-2 text-xs text-muted-foreground">
-                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Use a classic token with <span className="font-medium">repo + workflow</span> scopes: NexoraEdge builds framework projects in your repository via GitHub Actions. Tokens are stored on your account, used only for your repositories, and never shown again after saving.
+                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Use a classic token with <span className="font-medium">repo + workflow + read:packages</span> scopes: NexoraEdge builds framework projects in your repository via GitHub Actions and container apps are pulled from GHCR. Tokens are stored on your account, used only for your repositories, and never shown again after saving.
                 </p>
               </div>
             )}
@@ -881,7 +925,7 @@ export function SitesPanel() {
                       </span>
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{s.name}</p>
-                        {s.status === "ACTIVE" ? (
+                        {s.status === "ACTIVE" || (s.status === "LIVE" && s.runtime === "CONTAINER") ? (
                           <a
                             href={s.url}
                             target="_blank"
@@ -911,6 +955,18 @@ export function SitesPanel() {
                       {s.status === "IMAGE_READY" && (
                         <Badge variant="outline" className="bg-violet-400/10 text-violet-300 border-violet-400/25">Image ready</Badge>
                       )}
+                      {s.status === "LIVE" && (
+                        <Badge variant="outline" className="bg-emerald-400/10 text-emerald-300 border-emerald-400/25">Live</Badge>
+                      )}
+                      {s.runtime === "CONTAINER" && s.runtimeState === "RUNNING" && (
+                        <Badge variant="outline" className="bg-emerald-400/10 text-emerald-300 border-emerald-400/25">Running</Badge>
+                      )}
+                      {s.runtime === "CONTAINER" && s.runtimeState === "STARTING" && (
+                        <Badge variant="outline" className="bg-amber-400/10 text-amber-300 border-amber-400/25">Starting…</Badge>
+                      )}
+                      {s.runtime === "CONTAINER" && s.runtimeState === "STOPPED" && (
+                        <Badge variant="outline" className="bg-white/5 text-slate-400 border-white/10">Stopped — $0</Badge>
+                      )}
                       {s.status === "FAILED" && (
                         <Badge variant="outline" className="bg-rose-400/10 text-rose-300 border-rose-400/25">Failed</Badge>
                       )}
@@ -934,6 +990,30 @@ export function SitesPanel() {
                         <RefreshCw className={cn("h-3.5 w-3.5 mr-1", busyId === s.id && "animate-spin")} />
                         Redeploy
                       </Button>
+                      {s.runtime === "CONTAINER" && (s.runtimeState === "RUNNING" || s.runtimeState === "STARTING") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 px-2.5 border-white/15 hover:bg-white/5"
+                          disabled={busyId === s.id}
+                          aria-label={`Stop ${s.name}`}
+                          onClick={() => runtimeControl(s, "stop")}
+                        >
+                          Stop
+                        </Button>
+                      )}
+                      {s.runtime === "CONTAINER" && s.runtimeState === "STOPPED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 px-2.5 border-white/15 hover:bg-white/5"
+                          disabled={busyId === s.id}
+                          aria-label={`Start ${s.name}`}
+                          onClick={() => runtimeControl(s, "start")}
+                        >
+                          Start
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
