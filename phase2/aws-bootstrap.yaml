@@ -153,12 +153,12 @@ Resources:
 
 Outputs:
   AlbDnsName:
-    Description: ALB DNS name — point aws-gateway.nexoraedge.digital (DNS-only) here
+    Description: ALB DNS name - point aws-gateway.nexoraedge.digital (DNS-only) here
     Value: !GetAtt Alb.DNSName
   AlbArn:
     Value: !Ref Alb
   ListenerArn:
-    Description: NEXORA_ALB_LISTENER_ARN — the control plane attaches per-app rules here
+    Description: NEXORA_ALB_LISTENER_ARN - the control plane attaches per-app rules here
     Value: !Ref Listener443
   TaskSecurityGroup:
     Description: NEXORA_TASK_SECURITY_GROUP
