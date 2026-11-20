@@ -3,6 +3,7 @@
    on every request — no manual migration needed on an existing D1 database. */
 
 import type { PrismaClient } from "@prisma/client";
+import { ensureRuntimeSchema } from "@/lib/runtime-schema";
 
 let ensured: Promise<void> | null = null;
 
@@ -127,4 +128,5 @@ async function run(db: PrismaClient) {
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_siteId_idx" ON "SiteDomain"("siteId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_userId_idx" ON "SiteDomain"("userId")`);
   await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "SiteEnvVar_siteId_key_key" ON "SiteEnvVar"("siteId", "key")`);
+  await ensureRuntimeSchema(db);
 }
