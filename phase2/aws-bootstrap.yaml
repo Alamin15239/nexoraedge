@@ -34,7 +34,7 @@ Resources:
   AlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: NexoraEdge ALB — HTTPS from anywhere (Cloudflare edge)
+      GroupDescription: NexoraEdge ALB - HTTPS from anywhere (Cloudflare edge)
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -52,7 +52,7 @@ Resources:
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: NexoraEdge container tasks — app port from the ALB only
+      GroupDescription: NexoraEdge container tasks - app port from the ALB only
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
