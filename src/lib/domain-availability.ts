@@ -59,19 +59,26 @@ async function loadBootstrap(): Promise<Map<string, string[]>> {
 
 type RdapVerdict = "registered" | "not-found" | "error";
 
-async function rdapQuery(url: string): Promise<RdapVerdict> {
-  try {
-    const res = await fetchWithTimeout(url, {
-      redirect: "follow",
-      headers: { accept: "application/rdap+json" },
-    });
-    if (res.status === 200) return "registered";
-    if (res.status === 404) return "not-found";
-    // 429/5xx/odd codes — treat as failure of this endpoint
-    return "error";
-  } catch {
-    return "error";
+async function rdapQuery(url: string, timeoutMs = 10000, attempts = 2): Promise<RdapVerdict> {
+  // One retry: when 12 TLDs are checked in parallel from a cold isolate,
+  // some registries throttle the burst — a short backoff usually clears it.
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 400));
+    try {
+      // Retries get a shorter leash so a hanging endpoint cannot stall the search.
+      const res = await fetchWithTimeout(url, {
+        redirect: "follow",
+        headers: { accept: "application/rdap+json" },
+      }, attempt === 0 ? timeoutMs : 6000);
+      if (res.status === 200) return "registered";
+      if (res.status === 404) return "not-found";
+      // 429/5xx/odd codes — treat as failure of this endpoint, retry once
+      continue;
+    } catch {
+      continue;
+    }
   }
+  return "error";
 }
 
 async function rdapStatus(domain: string, tld: string): Promise<RdapVerdict> {
@@ -88,7 +95,9 @@ async function rdapStatus(domain: string, tld: string): Promise<RdapVerdict> {
   }
 
   // Secondary: rdap.org bootstrap service (redirects to the registry).
-  const viaRdapOrg = await rdapQuery(`https://rdap.org/domain/${encodeURIComponent(domain)}`);
+  // Single attempt with a short leash — in Workers this host is usually
+  // unreachable (Cloudflare-proxied), so don't burn time retrying it.
+  const viaRdapOrg = await rdapQuery(`https://rdap.org/domain/${encodeURIComponent(domain)}`, 8000, 1);
   if (viaRdapOrg !== "error") return viaRdapOrg;
 
   if (sawError || registryUrls.length === 0) {
