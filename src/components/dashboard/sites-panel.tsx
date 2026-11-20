@@ -63,6 +63,7 @@ function StatusChip({ status, big }: { status: DeploymentStatusValue; big?: bool
     BUILDING: { label: "Building", className: "bg-amber-400/10 text-amber-300 border-amber-400/30", pulse: true },
     DEPLOYING: { label: "Deploying", className: "bg-cyan-400/10 text-cyan-300 border-cyan-400/30", pulse: true },
     SUCCESS: { label: "Ready", className: "bg-emerald-400/10 text-emerald-300 border-emerald-400/30" },
+    IMAGE_READY: { label: "Image ready", className: "bg-violet-400/10 text-violet-300 border-violet-400/30" },
     FAILED: { label: "Failed", className: "bg-rose-400/10 text-rose-300 border-rose-400/30" },
     CANCELED: { label: "Canceled", className: "bg-white/5 text-slate-400 border-white/10" },
   };
@@ -496,6 +497,20 @@ export function SitesPanel() {
                 <p className="mt-1 text-sm text-rose-200/80">{deployment.error}</p>
               </div>
             )}
+            {deployment?.status === "IMAGE_READY" && (
+              <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-4 py-3">
+                <p className="text-sm font-medium text-violet-300 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" /> Container image built — recorded on NexoraEdge
+                </p>
+                <p className="mt-1 text-xs text-violet-200/80 font-mono break-all">
+                  {deployment.imageDigest ?? deployment.imageRef ?? ""}
+                </p>
+                <p className="mt-1.5 text-xs text-violet-200/60">
+                  Running the image (live site) needs a container runtime — coming soon to NexoraEdge. For now the
+                  built image is safely stored in GHCR.
+                </p>
+              </div>
+            )}
             {deployment?.status === "SUCCESS" && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm font-medium text-emerald-300 flex items-center gap-2">
@@ -829,6 +844,11 @@ export function SitesPanel() {
                   {d.status === "FAILED" && d.error && (
                     <p className="mt-2 text-xs text-rose-300/90 truncate">{d.error}</p>
                   )}
+                  {d.status === "IMAGE_READY" && (
+                    <p className="mt-2 text-xs text-violet-300/90 truncate">
+                      Image ready — runtime provisioning coming soon
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -871,7 +891,13 @@ export function SitesPanel() {
                             nexoraedge.digital{s.url} <ExternalLink className="h-3 w-3" />
                           </a>
                         ) : (
-                          <span className="text-xs text-muted-foreground">{s.status === "BUILDING" ? "Deploying…" : s.lastError ?? "Not live"}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {s.status === "BUILDING"
+                              ? "Deploying…"
+                              : s.status === "IMAGE_READY"
+                                ? "Image ready — runtime provisioning coming soon"
+                                : s.lastError ?? "Not live"}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -881,6 +907,9 @@ export function SitesPanel() {
                       )}
                       {s.status === "BUILDING" && (
                         <Badge variant="outline" className="bg-amber-400/10 text-amber-300 border-amber-400/25">Building</Badge>
+                      )}
+                      {s.status === "IMAGE_READY" && (
+                        <Badge variant="outline" className="bg-violet-400/10 text-violet-300 border-violet-400/25">Image ready</Badge>
                       )}
                       {s.status === "FAILED" && (
                         <Badge variant="outline" className="bg-rose-400/10 text-rose-300 border-rose-400/25">Failed</Badge>

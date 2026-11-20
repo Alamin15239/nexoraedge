@@ -1,6 +1,8 @@
 /* Idempotent schema bootstrap for the static-sites feature.
-   Only creates NEW tables (never alters existing ones), so it is safe to run
-   on every request — no manual migration needed on an existing D1 database. */
+   Creates NEW tables unconditionally and backfills a handful of later-added
+   columns (column ADDs are wrapped, so "duplicate column" keeps it idempotent),
+   which keeps it safe to run on every request — no manual migration needed on
+   an existing D1 database. */
 
 import type { PrismaClient } from "@prisma/client";
 
@@ -127,4 +129,18 @@ async function run(db: PrismaClient) {
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_siteId_idx" ON "SiteDomain"("siteId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_userId_idx" ON "SiteDomain"("userId")`);
   await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "SiteEnvVar_siteId_key_key" ON "SiteEnvVar"("siteId", "key")`);
+
+  // OCI container builds (0004_oci_builds.sql): backfill the image columns on
+  // databases created before that migration. SQLite throws "duplicate column
+  // name" once they exist — that is the idempotency signal here.
+  await addColumnIfMissing(db, `ALTER TABLE "Deployment" ADD COLUMN "imageRef" TEXT`);
+  await addColumnIfMissing(db, `ALTER TABLE "Deployment" ADD COLUMN "imageDigest" TEXT`);
+}
+
+async function addColumnIfMissing(db: PrismaClient, sql: string): Promise<void> {
+  try {
+    await db.$executeRawUnsafe(sql);
+  } catch {
+    // column already exists — expected on every run after the first
+  }
 }

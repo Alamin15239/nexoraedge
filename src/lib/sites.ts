@@ -30,7 +30,14 @@ export function toSiteItem(site: {
     branch: site.branch,
     fileCount: site.fileCount,
     totalSize: site.totalSize,
-    status: site.status === "FAILED" ? "FAILED" : site.status === "BUILDING" ? "BUILDING" : "ACTIVE",
+    status:
+      site.status === "FAILED"
+        ? "FAILED"
+        : site.status === "BUILDING"
+          ? "BUILDING"
+          : site.status === "IMAGE_READY"
+            ? "IMAGE_READY"
+            : "ACTIVE",
     lastError: site.lastError,
     warnings: [],
     url: `/s/${site.subdomain}`,

@@ -26,7 +26,7 @@ export interface SiteItem {
   branch: string;
   fileCount: number;
   totalSize: number;
-  status: "ACTIVE" | "FAILED" | "BUILDING";
+  status: "ACTIVE" | "FAILED" | "BUILDING" | "IMAGE_READY";
   lastError: string | null;
   warnings: string[];
   url: string;
@@ -39,6 +39,7 @@ export type DeploymentStatusValue =
   | "BUILDING"
   | "DEPLOYING"
   | "SUCCESS"
+  | "IMAGE_READY"
   | "FAILED"
   | "CANCELED";
 
@@ -77,6 +78,9 @@ export interface DeploymentItem {
   commitMessage: string | null;
   status: DeploymentStatusValue;
   error: string | null;
+  // OCI container builds: set when status is IMAGE_READY.
+  imageRef: string | null;
+  imageDigest: string | null;
   fileCount: number;
   totalSize: number;
   warnings: string[];

@@ -11,8 +11,12 @@
 
    Everything is honest: file counts, sizes, warnings and failures come from
    real network data. Build-required frameworks without committed static
-   output are built remotely on GitHub Actions (remote-build.ts); repos with
-   server-side features fail with an honest explanation. */
+   output are built remotely on GitHub Actions (remote-build.ts). Repos that
+   ship a Dockerfile deploy as container images instead (oci-build.ts): the
+   image is built on GitHub Actions and recorded after a verified OIDC
+   callback (IMAGE_READY — running it needs a container runtime, later
+   feature). Other repos with server-side features fail with an honest
+   explanation. */
 
 import type { PrismaClient } from "@prisma/client";
 import {
@@ -31,6 +35,7 @@ import {
   planBuildForFramework,
   startRemoteBuild,
 } from "@/lib/remote-build";
+import { startOciBuild } from "@/lib/oci-build";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -381,6 +386,40 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
     const hasIndex = ["index.html", "404.html"].some((f) => files.has(f));
     if (!hasIndex) {
       const prefix = detectRootPrefix([...files.keys()]);
+
+      // Full-stack repos that ship a Dockerfile deploy as container images:
+      // the OCI workflow builds + pushes the image to GHCR, then reports the
+      // digest back with an OIDC-signed callback. The image is recorded in
+      // this phase — serving it needs a container runtime (later feature).
+      const dockerfile = ["Dockerfile", "dockerfile", "docker/Dockerfile", "docker/dockerfile"].find((f) =>
+        files.has(f)
+      );
+      if (dockerfile) {
+        if (!opts.token) {
+          throw new SiteError(
+            "Dockerfile detected — NexoraEdge builds container images remotely on GitHub Actions. Connect a GitHub token (classic, scopes: repo + workflow) in the Git panel and redeploy."
+          );
+        }
+        await log(ctx, "info", `Dockerfile detected at ${dockerfile} — deploying as a container image (OCI build)`, 250);
+        const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
+        const envVars: Record<string, string> = {};
+        for (const row of envRows) envVars[row.key] = row.value;
+        await startOciBuild(
+          { db: ctx.db, deploymentId: ctx.opts.deploymentId },
+          {
+            deploymentId: ctx.opts.deploymentId,
+            owner: opts.owner,
+            repo: opts.repo,
+            branch: opts.branch,
+            commitSha: commit.sha,
+            token: opts.token,
+            envVars,
+          }
+        );
+        // The build runs remotely now; the OIDC callback finalizes it.
+        return;
+      }
+
       if (framework?.buildRequired) {
         // Static-capable repos are built remotely on GitHub Actions; repos with
         // server-side features cannot be served at all — fail honestly.

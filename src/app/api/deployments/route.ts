@@ -6,6 +6,7 @@ import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
 import { parseRepoInput, SiteError } from "@/lib/sites";
 import { GhError, getUserToken } from "@/lib/github";
 import { advanceRemoteBuild } from "@/lib/remote-build";
+import { advanceOciBuild } from "@/lib/oci-build";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export async function GET() {
       const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
       for (const row of building) {
         cfCtx.waitUntil(advanceRemoteBuild(db, row.id, ghToken));
+        cfCtx.waitUntil(advanceOciBuild(db, row.id));
       }
     } catch {
       // no Cloudflare context (local dev) — the next poll retries

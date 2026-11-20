@@ -150,9 +150,13 @@ model Deployment {
   branch        String
   commitSha     String?
   commitMessage String?
-  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED
+  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED | IMAGE_READY
   status        String    @default("QUEUED")
   error         String?
+  // OCI container builds: reference + digest reported by the verified
+  // GitHub Actions callback (null for static deployments).
+  imageRef      String?
+  imageDigest   String?
   fileCount     Int       @default(0)
   totalSize     Int       @default(0)
   warnings      String    @default("")

@@ -9,7 +9,7 @@ import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
 
 export const ACTIVE_STATUSES = new Set(["QUEUED", "BUILDING", "DEPLOYING"]);
-export const TERMINAL_STATUSES = new Set(["SUCCESS", "FAILED", "CANCELED"]);
+export const TERMINAL_STATUSES = new Set(["SUCCESS", "IMAGE_READY", "FAILED", "CANCELED"]);
 
 export interface CreateDeploymentInput {
   userId: string;
@@ -38,6 +38,8 @@ export function toDeploymentItem(
     commitMessage: string | null;
     status: string;
     error: string | null;
+    imageRef: string | null;
+    imageDigest: string | null;
     fileCount: number;
     totalSize: number;
     warnings: string;
@@ -59,6 +61,8 @@ export function toDeploymentItem(
     commitMessage: d.commitMessage,
     status: d.status as import("@/lib/types").DeploymentStatusValue,
     error: d.error,
+    imageRef: d.imageRef,
+    imageDigest: d.imageDigest,
     fileCount: d.fileCount,
     totalSize: d.totalSize,
     warnings: d.warnings ? d.warnings.split("\n").filter(Boolean) : [],
