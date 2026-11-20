@@ -72,3 +72,4 @@ db/*
 /prompt
 
 # SSH deploy key (never commit private keys)
+.dev.vars

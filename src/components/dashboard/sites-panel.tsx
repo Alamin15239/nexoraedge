@@ -23,6 +23,7 @@ import type {
   DeploymentItem, DeploymentLogLine, DeploymentStatusValue,
   GithubRepoItem, SiteItem,
 } from "@/lib/types";
+import { usernameProblem } from "@/lib/github";
 import { cn } from "@/lib/utils";
 
 /* ---------- helpers ---------- */
@@ -240,6 +241,14 @@ export function SitesPanel() {
   }
 
   async function connect(withToken: boolean) {
+    if (!withToken) {
+      // Instant client-side guard — the classic mistake is typing an email.
+      const problem = usernameProblem(username);
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+    }
     setConnecting(true);
     try {
       const res = await fetch("/api/github/connect", {
@@ -555,6 +564,7 @@ export function SitesPanel() {
                       {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
                     </Button>
                   </div>
+                  <p className="text-xs text-muted-foreground/70">Your GitHub username — the name after github.com/ — not your email address.</p>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm text-muted-foreground">Personal access token <span className="text-xs">(private repos · ghp_…)</span></label>

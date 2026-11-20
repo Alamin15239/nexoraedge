@@ -99,10 +99,33 @@ export async function validateToken(token: string): Promise<GhAccount> {
   return { login: user.login, hasPrivateAccess: true };
 }
 
+/**
+ * Sanity-check a GitHub username before hitting the API.
+ * The most common mistake is typing an email address — GitHub usernames
+ * never contain "@". Returns a user-friendly problem message, or null if OK.
+ */
+export function usernameProblem(username: string): string | null {
+  const u = username.trim();
+  if (!u) return "Enter your GitHub username";
+  if (u.includes("@")) {
+    return `"${u}" looks like an email address — GitHub usernames never contain "@". Use the name in github.com/<username> (e.g. torvalds). You can find yours on your GitHub profile page.`;
+  }
+  if (/\s/.test(u)) return "GitHub usernames cannot contain spaces";
+  if (u.length > 39) return "GitHub usernames are at most 39 characters";
+  return null;
+}
+
 /** Validate a username exists (public profile). */
 export async function validateUsername(username: string): Promise<GhAccount> {
+  const problem = usernameProblem(username);
+  if (problem) throw new GhError(problem, 400);
   const res = await ghFetch(`/users/${encodeURIComponent(username)}`, null);
-  if (res.status === 404) throw new GhError(`GitHub user "${username}" not found`, 404);
+  if (res.status === 404) {
+    throw new GhError(
+      `GitHub user "${username}" not found — check the spelling (usernames are the name after github.com/, not your email)`,
+      404
+    );
+  }
   if (!res.ok) throw new GhError(`GitHub API returned ${res.status} while looking up "${username}"`, res.status);
   const user = (await res.json()) as { login?: string };
   if (!user.login) throw new GhError(`GitHub did not return a profile for "${username}"`, 502);
