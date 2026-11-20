@@ -52,6 +52,9 @@ await check("structural: inputs/steps/callback are present", () => {
     "ref: ${{ inputs.commit_sha }}",
     "node .github/nexora-env.cjs",
     "docker/build-push-action@v6",
+    "build-args: ${{ steps.bargs.outputs.args }}",
+    "Prepare Docker build args",
+    "NEXORA_NO_BUILD_ARGS=1",
     "provenance: false",
     "ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}",
     // GHCR paths must be lowercase — the workflow normalizes the owner segment

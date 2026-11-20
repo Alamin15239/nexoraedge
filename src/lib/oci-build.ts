@@ -131,6 +131,32 @@ jobs:
           username: \${{ github.actor }}
           password: \${{ secrets.GITHUB_TOKEN }}
 
+      - name: Prepare Docker build args
+        id: bargs
+        env:
+          NEXORA_ENV_VARS: \${{ github.event.inputs.env_vars }}
+        run: |
+          set -euo pipefail
+          # NexoraEdge build env vars become Docker build args — apps whose
+          # build needs them (e.g. DATABASE_URL for next build) declare the
+          # matching ARG in their Dockerfile.
+          node -e '
+            const vars = JSON.parse(process.env.NEXORA_ENV_VARS || "{}");
+            for (const [k, v] of Object.entries(vars)) {
+              if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) || typeof v !== "string") continue;
+              process.stdout.write(k + "=" + v + "\\n");
+            }
+          ' > /tmp/nexora-bargs.txt
+          {
+            echo "args<<NEXORA_ARGS_EOF"
+            if [ -s /tmp/nexora-bargs.txt ]; then
+              cat /tmp/nexora-bargs.txt
+            else
+              echo "NEXORA_NO_BUILD_ARGS=1"
+            fi
+            echo "NEXORA_ARGS_EOF"
+          } >> "\$GITHUB_OUTPUT"
+
       - name: Build and push the image
         id: build
         uses: docker/build-push-action@v6
@@ -139,6 +165,7 @@ jobs:
           file: \${{ env.DOCKERFILE }}
           push: true
           tags: \${{ env.IMAGE_NAME }}:\${{ env.EXPECTED_COMMIT }}
+          build-args: \${{ steps.bargs.outputs.args }}
           provenance: false
           sbom: false
 
