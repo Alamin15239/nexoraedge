@@ -372,23 +372,28 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
   if (!marker) return;
   const dispatchedAt = marker.createdAt.getTime();
 
+  // Prime the throttle gate immediately: the debug line (filtered from
+  // client responses) makes the next poll wait ~3.5s before advancing again.
+  await deployLog(ctx, "debug", `poll at ${new Date().toISOString()}`);
+
   if (!deployment.commitSha) {
     await failRemote(db, deploymentId, "Remote build dispatched without a commit sha — redeploy.");
     return;
   }
 
   const runs = await listWorkflowRunsForSha(deployment.owner, deployment.repo, deployment.commitSha, token).catch(
-    (e) => null
+    () => null
   );
   if (!runs) {
-    await deployLog(ctx, "warn", "Could not reach GitHub Actions — will retry on the next poll.");
+    await throttledLog(ctx, "warn", "Could not reach GitHub Actions — will retry on the next poll.");
     return;
   }
 
-  // The run for this deployment: created after dispatch (30s slack), newest first.
+  // The run for this deployment: the Actions run created closest to the
+  // dispatch time (robust against several deploys of the same commit).
   const run = runs
     .filter((r) => Date.parse(r.createdAt) >= dispatchedAt - 30000)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchedAt) - Math.abs(Date.parse(b.createdAt) - dispatchedAt))[0];
   if (!run) {
     if (Date.now() - dispatchedAt > 3 * 60 * 1000) {
       await failRemote(
@@ -411,17 +416,21 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
     return;
   }
 
-  // Still queued / in progress — log state transitions only.
-  await throttledLog(
-    ctx,
-    "info",
-    `GitHub Actions run #${run.runNumber}: ${run.status}… (elapsed ${Math.round((Date.now() - dispatchedAt) / 1000)}s)`
-  );
+  // Still queued / in progress — log only genuine state transitions.
+  await logRunTransition(ctx, run.id, run.runNumber, run.status);
 
   if (Date.now() - dispatchedAt > BUILD_TIMEOUT_MS) {
     if (token) await cancelWorkflowRun(deployment.owner, deployment.repo, run.id, token);
     await failRemote(db, deploymentId, `Remote build timed out after ${BUILD_TIMEOUT_MS / 60000} minutes (${run.htmlUrl})`);
   }
+}
+
+/** Log a run-status line only when the status actually changed. */
+async function logRunTransition(ctx: RemoteCtx, runId: number, runNumber: number, status: string): Promise<void> {
+  const prefix = `GitHub Actions run #${runId}`;
+  const last = await lastLogStartingWith(ctx.db, ctx.deploymentId, prefix);
+  if (last?.message.includes(`: ${status} `)) return;
+  await deployLog(ctx, "info", `${prefix} ("${runNumber}"): ${status} — NexoraEdge is polling for you…`);
 }
 
 async function throttledLog(ctx: RemoteCtx, level: "info" | "warn", message: string): Promise<void> {
