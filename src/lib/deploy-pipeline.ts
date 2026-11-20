@@ -28,7 +28,7 @@ import {
   isIgnoredPath,
   detectRootPrefix,
 } from "@/lib/sites";
-import { ghRaw, getLatestCommit, getRepoMeta, getRepoTree } from "@/lib/github";
+import { GhError, ghRaw, getLatestCommit, getRepoMeta, getRepoTree } from "@/lib/github";
 import {
   buildStaticUnsupportedMessage,
   findServerMarkers,
@@ -504,8 +504,16 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
         .catch(() => undefined);
       return;
     }
-    const message = error instanceof SiteError ? error.message : "Deployment failed — an unexpected runner error occurred";
-    if (!(error instanceof SiteError)) console.error("deploy pipeline error", error);
+    // Surface honest messages for known error types (GitHub refusals tell the
+    // user exactly which token scope is missing) — generic catch-all only for
+    // truly unexpected failures.
+    const message =
+      error instanceof SiteError
+        ? error.message
+        : error instanceof GhError
+          ? error.message
+          : "Deployment failed — an unexpected runner error occurred";
+    if (!(error instanceof SiteError) && !(error instanceof GhError)) console.error("deploy pipeline error", error);
     await fail(ctx, message);
   }
 }
