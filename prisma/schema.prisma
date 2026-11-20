@@ -88,7 +88,44 @@ model Site {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   files        SiteFile[]
   deployments  Deployment[]
+  domains      SiteDomain[]
+  envVars      SiteEnvVar[]
   @@index([userId])
+}
+
+// Custom domains (Vercel-style): domains registered elsewhere, pointed at
+// NexoraEdge via DNS records and verified automatically with DoH lookups.
+// PENDING → VERIFIED (DNS records resolve) → ACTIVE (real traffic served).
+model SiteDomain {
+  id                String    @id @default(cuid())
+  siteId            String
+  userId            String
+  domain            String    @unique
+  // PENDING | VERIFIED | ACTIVE | FAILED
+  status            String    @default("PENDING")
+  verificationToken String
+  // How the domain was verified: CNAME | TXT
+  recordType        String?
+  dnsError          String?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  site              Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  @@index([siteId])
+  @@index([userId])
+}
+
+// Per-site environment variables (Vercel-style), injected into remote builds.
+model SiteEnvVar {
+  id        String   @id @default(cuid())
+  siteId    String
+  key       String
+  value     String
+  isSecret  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  @@unique([siteId, key])
 }
 
 model SiteFile {

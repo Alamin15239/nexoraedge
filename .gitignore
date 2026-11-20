@@ -73,3 +73,4 @@ db/*
 
 # SSH deploy key (never commit private keys)
 .dev.vars
+tool-results/

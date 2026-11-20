@@ -409,6 +409,11 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
           );
         }
         const plan = planBuildForFramework(framework.label, deps);
+        // Build-time environment variables (Vercel-style) travel to the
+        // GitHub Actions build — values stay in D1 and the dispatch payload.
+        const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
+        const envVars: Record<string, string> = {};
+        for (const row of envRows) envVars[row.key] = row.value;
         await startRemoteBuild(
           { db: ctx.db, deploymentId: ctx.opts.deploymentId },
           {
@@ -419,6 +424,7 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
             commitSha: commit.sha,
             token: opts.token,
             plan,
+            envVars,
           }
         );
         // Build runs remotely now; the status endpoints drive it forward.

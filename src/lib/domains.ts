@@ -1,0 +1,240 @@
+/* Custom-domain support (Vercel-style): domains registered at any provider are
+   pointed at NexoraEdge with DNS records and verified automatically.
+
+   Verification methods (either is enough):
+   - CNAME  <domain>  →  cname.nexoraedge.digital        (subdomains / www)
+   - TXT    _nexora-verify.<domain> = nexora-verify=<token>  (apex domains,
+     where CNAME is not allowed by most DNS providers)
+
+   DNS is resolved through DoH (Cloudflare, fallback Google) — no UDP sockets
+   on Workers, just fetches. Statuses:
+   PENDING → VERIFIED (records resolve) → ACTIVE (real traffic was served).
+   FAILED = records used to verify but no longer do. */
+
+import type { PrismaClient } from "@prisma/client";
+import type { SiteDomainItem, SiteDomainStatus } from "@/lib/types";
+
+export const CNAME_TARGET = "cname.nexoraedge.digital";
+export const TXT_PREFIX = "_nexora-verify";
+const DOH_TIMEOUT_MS = 8000;
+
+/** Reserved hostnames that can never be claimed as custom domains. */
+export function reservedDomainProblem(domain: string): string | null {
+  const host = normalizeDomain(domain);
+  if (!host) return null;
+  if (host === "nexoraedge.digital" || host.endsWith(".nexoraedge.digital")) {
+    return "nexoraedge.digital hostnames belong to the platform — use your own domain";
+  }
+  if (host.endsWith(".workers.dev") || host.endsWith(".pages.dev") || host.endsWith(".localhost")) {
+    return "This hostname is reserved — use a domain you own";
+  }
+  return null;
+}
+
+/** Lowercase, strip scheme/paths/port, collapse trailing dots; "" when empty. */
+export function normalizeDomain(input: string): string {
+  let host = input.trim().toLowerCase();
+  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+  host = host.split("/")[0].split("?")[0].split("#")[0];
+  host = host.replace(/:\d+$/, "");
+  host = host.replace(/\.+$/, "").replace(/^\.+/, "");
+  return host;
+}
+
+/** RFC-lean hostname check: labels of letters/digits/hyphens, no leading dash. */
+export function isValidDomain(host: string): boolean {
+  if (!host || host.length > 253) return false;
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  return labels.every(
+    (l) => l.length > 0 && l.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l)
+  );
+}
+
+export function txtRecordName(domain: string): string {
+  return `${TXT_PREFIX}.${domain}`;
+}
+
+export function txtRecordValue(token: string): string {
+  return `nexora-verify=${token}`;
+}
+
+/* ---------- DoH ---------- */
+
+interface DohAnswer {
+  name: string;
+  type: number;
+  data: string;
+}
+
+interface DohResponse {
+  Status: number;
+  Answer?: DohAnswer[];
+}
+
+async function dohQuery(
+  name: string,
+  type: "CNAME" | "TXT"
+): Promise<DohAnswer[] | null> {
+  const resolvers = [
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`,
+    `https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`,
+  ];
+  for (const url of resolvers) {
+    try {
+      const res = await fetch(url, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as DohResponse;
+      if (data.Status === 0 && data.Answer) return data.Answer;
+      if (data.Status === 3) return []; // NXDOMAIN — definitive negative
+    } catch {
+      // resolver failed — try the next one
+    }
+  }
+  return null; // no resolver reachable
+}
+
+function unquoteTxt(data: string): string {
+  const trimmed = data.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/"\s+"/g, ""); // multi-string TXT records
+  }
+  return trimmed;
+}
+
+export interface DnsProbeResult {
+  reachable: boolean; // false = both DoH resolvers failed (try again later)
+  method: "CNAME" | "TXT" | null;
+  cnameFound: string | null;
+  txtFound: boolean;
+}
+
+/** Check the DNS records for one hostname against the expected values. */
+export async function probeDomainDns(domain: string, token: string): Promise<DnsProbeResult> {
+  const result: DnsProbeResult = { reachable: false, method: null, cnameFound: null, txtFound: false };
+
+  const cnameAnswers = await dohQuery(domain, "CNAME");
+  if (cnameAnswers === null) return result;
+  result.reachable = true;
+
+  const cname = cnameAnswers.find((a) => a.type === 5);
+  if (cname) {
+    const target = cname.data.trim().toLowerCase().replace(/\.+$/, "");
+    result.cnameFound = target;
+    if (target === CNAME_TARGET) result.method = "CNAME";
+  }
+
+  const txtAnswers = await dohQuery(txtRecordName(domain), "TXT");
+  if (txtAnswers) {
+    const expected = txtRecordValue(token);
+    result.txtFound = txtAnswers
+      .filter((a) => a.type === 16)
+      .some((a) => unquoteTxt(a.data).split(";").map((s) => s.trim()).includes(expected));
+    if (result.txtFound && !result.method) result.method = "TXT";
+  }
+
+  return result;
+}
+
+/* ---------- verification state machine (DB row + DNS) ---------- */
+
+export interface VerifyOutcome {
+  domain: string;
+  status: SiteDomainStatus;
+  method: "CNAME" | "TXT" | null;
+  message: string;
+}
+
+/**
+ * Re-check one domain row against live DNS and persist the new status.
+ * Called on add, on "Check now", and from the auto-verification loop.
+ */
+export async function verifySiteDomain(db: PrismaClient, domainId: string): Promise<VerifyOutcome | null> {
+  const row = await db.siteDomain.findUnique({ where: { id: domainId } });
+  if (!row) return null;
+
+  const now = new Date();
+  const probe = await probeDomainDns(row.domain, row.verificationToken);
+
+  if (!probe.reachable) {
+    await db.siteDomain.update({
+      where: { id: domainId },
+      data: { lastCheckedAt: now, dnsError: "DNS resolvers unreachable — will retry automatically" },
+    });
+    return {
+      domain: row.domain,
+      status: row.status as SiteDomainStatus,
+      method: null,
+      message: "Could not reach the DNS resolvers — NexoraEdge will retry automatically",
+    };
+  }
+
+  if (probe.method) {
+    await db.siteDomain.update({
+      where: { id: domainId },
+      data: {
+        status: row.status === "ACTIVE" ? "ACTIVE" : "VERIFIED",
+        recordType: probe.method,
+        dnsError: null,
+        lastCheckedAt: now,
+      },
+    });
+    return {
+      domain: row.domain,
+      status: "VERIFIED",
+      method: probe.method,
+      message: `Domain verified via ${probe.method} record`,
+    };
+  }
+
+  const detail = probe.cnameFound
+    ? `CNAME currently points to ${probe.cnameFound} (expected ${CNAME_TARGET})`
+    : "No CNAME or verification TXT record found yet";
+  const broken = row.status === "VERIFIED" || row.status === "ACTIVE";
+  await db.siteDomain.update({
+    where: { id: domainId },
+    data: { status: broken ? "FAILED" : "PENDING", recordType: null, dnsError: detail, lastCheckedAt: now },
+  });
+  return {
+    domain: row.domain,
+    status: broken ? "FAILED" : "PENDING",
+    method: null,
+    message: detail,
+  };
+}
+
+/** Serialize a SiteDomain row for the client. */
+export function toSiteDomainItem(d: {
+  id: string;
+  siteId: string;
+  domain: string;
+  status: string;
+  verificationToken: string;
+  recordType: string | null;
+  dnsError: string | null;
+  lastCheckedAt: Date | null;
+  createdAt: Date;
+}): SiteDomainItem {
+  return {
+    id: d.id,
+    siteId: d.siteId,
+    domain: d.domain,
+    status: d.status as SiteDomainStatus,
+    verificationToken: d.verificationToken,
+    recordType: (d.recordType as "CNAME" | "TXT" | null) ?? null,
+    dnsError: d.dnsError,
+    lastCheckedAt: d.lastCheckedAt?.toISOString() ?? null,
+    createdAt: d.createdAt.toISOString(),
+  };
+}
+
+/** Random verification token (readable, URL-safe, no look-alike characters). */
+export function newVerificationToken(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  let out = "";
+  for (let i = 0; i < 16; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}

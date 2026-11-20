@@ -81,6 +81,14 @@ export function isValidSubdomain(slug: string): boolean {
   return /^[a-z0-9][a-z0-9-]{2,29}$/.test(slug) && !/--/.test(slug);
 }
 
+/** Subdomains reserved for platform routing — never claimable as site URLs. */
+const RESERVED_SUBDOMAINS = new Set(["by-host", "www", "api", "s", "app", "admin"]);
+
+export function subdomainProblem(slug: string): string | null {
+  if (RESERVED_SUBDOMAINS.has(slug)) return `"${slug}" is reserved by the platform — pick another name`;
+  return null;
+}
+
 export async function gunzip(data: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());

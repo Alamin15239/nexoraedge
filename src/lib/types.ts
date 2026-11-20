@@ -42,6 +42,30 @@ export type DeploymentStatusValue =
   | "FAILED"
   | "CANCELED";
 
+export type SiteDomainStatus = "PENDING" | "VERIFIED" | "ACTIVE" | "FAILED";
+
+export interface SiteDomainItem {
+  id: string;
+  siteId: string;
+  domain: string;
+  status: SiteDomainStatus;
+  verificationToken: string;
+  recordType: "CNAME" | "TXT" | null;
+  dnsError: string | null;
+  lastCheckedAt: string | null;
+  createdAt: string;
+}
+
+export interface SiteEnvVarItem {
+  id: string;
+  siteId: string;
+  key: string;
+  value: string;
+  isSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DeploymentItem {
   id: string;
   siteId: string;

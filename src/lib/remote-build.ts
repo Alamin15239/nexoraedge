@@ -42,7 +42,7 @@ const POLL_LOG_EVERY_MS = 25 * 1000;
 
 /* ---------- files committed to the user's repo ---------- */
 
-function workflowYaml(): string {
+export function workflowYaml(): string {
   return `# Managed by NexoraEdge — builds your repository and publishes the static
 # output to NexoraEdge hosting. Do not edit by hand; NexoraEdge updates it
 # automatically on each deploy.
@@ -70,6 +70,10 @@ on:
         description: "Patch next config for static export"
         required: false
         default: "false"
+      env_vars:
+        description: "NexoraEdge build environment variables (JSON)"
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -86,6 +90,11 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Apply NexoraEdge environment variables
+        if: \${{ github.event.inputs.env_vars != '' }}
+        env:
+          NEXORA_ENV_VARS: \${{ github.event.inputs.env_vars }}
+        run: node .github/nexora-env.cjs
       - name: Patch Next.js for static export
         if: \${{ github.event.inputs.next_export == 'true' }}
         run: node .github/nexora-patch-export.cjs
@@ -159,6 +168,39 @@ for (const f of candidates) {
 }
 console.error("NexoraEdge: no next.config file found to patch");
 process.exit(1);
+`;
+}
+
+export function envScript(): string {
+  return `// Managed by NexoraEdge — applies build environment variables to the job.
+// Values are written with heredoc delimiters so multi-line secrets survive.
+const fs = require("fs");
+const raw = process.env.NEXORA_ENV_VARS || "";
+if (!raw.trim()) {
+  console.log("NexoraEdge: no build environment variables set");
+  process.exit(0);
+}
+let vars;
+try {
+  vars = JSON.parse(raw);
+} catch (err) {
+  console.error("NexoraEdge: invalid environment variable payload");
+  process.exit(1);
+}
+const githubEnv = process.env.GITHUB_ENV;
+let applied = 0;
+for (const [key, value] of Object.entries(vars)) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+  if (typeof value !== "string") continue;
+  if (!githubEnv) {
+    process.env[key] = value;
+    applied++;
+    continue;
+  }
+  fs.appendFileSync(githubEnv, key + "<<NEXORA_" + key + "\\n" + value + "\\nNEXORA_" + key + "\\n");
+  applied++;
+}
+console.log("NexoraEdge: applied " + applied + " environment variable(s) to the build");
 `;
 }
 
@@ -257,6 +299,9 @@ export function planBuildForFramework(frameworkLabel: string, deps: Record<strin
 
 /* ---------- dispatch (runs inside the deployment waitUntil) ---------- */
 
+export const ENV_PATH = ".github/nexora-env.cjs";
+const MAX_ENV_JSON_BYTES = 6000;
+
 export interface DispatchOpts {
   deploymentId: string;
   owner: string;
@@ -265,6 +310,7 @@ export interface DispatchOpts {
   commitSha: string;
   token: string;
   plan: BuildPlan;
+  envVars: Record<string, string>;
 }
 
 export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Promise<void> {
@@ -272,11 +318,29 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
 
   await deployLog(ctx, "step", "Preparing remote build on GitHub Actions…");
 
-  // 1. Ensure the workflow + patch script exist on the deployed branch.
+  // Environment variables travel with the dispatch payload as JSON; values
+  // never appear in logs — only the count is reported.
+  const envEntries = Object.entries(opts.envVars).filter(
+    ([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === "string"
+  );
+  let envJson = "";
+  if (envEntries.length > 0) {
+    envJson = JSON.stringify(Object.fromEntries(envEntries));
+    if (envJson.length > MAX_ENV_JSON_BYTES) {
+      await deployLog(ctx, "warn", `${envEntries.length} environment variable(s) skipped — combined size over the ${Math.round(MAX_ENV_JSON_BYTES / 1024)} KB dispatch limit`);
+      envJson = "";
+    } else {
+      await deployLog(ctx, "info", `Injecting ${envEntries.length} environment variable(s) into the build`);
+    }
+  }
+
+  // 1. Ensure the workflow + patch + env scripts exist on the deployed branch.
   const workflow = workflowYaml();
   const patch = patchScript();
+  const env = envScript();
   const wfExisting = await getFileContents(owner, repo, WORKFLOW_PATH, branch, token);
   const patchExisting = await getFileContents(owner, repo, PATCH_PATH, branch, token);
+  const envExisting = await getFileContents(owner, repo, ENV_PATH, branch, token);
   if (!patchExisting || atobSafe(patchExisting.content) !== patch) {
     await deployLog(ctx, "info", "Installing NexoraEdge build workflow into the repository…");
     await putFileContents(
@@ -287,6 +351,18 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
       btoaSafe(patch),
       "chore(nexora): add static-export patch script",
       patchExisting?.sha ?? null,
+      token
+    );
+  }
+  if (!envExisting || atobSafe(envExisting.content) !== env) {
+    await putFileContents(
+      owner,
+      repo,
+      ENV_PATH,
+      branch,
+      btoaSafe(env),
+      "chore(nexora): add build environment loader",
+      envExisting?.sha ?? null,
       token
     );
   }
@@ -311,6 +387,7 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
     build_command: plan.buildCommand,
     output_dir: plan.outputDir,
     next_export: plan.nextExport ? "true" : "false",
+    env_vars: envJson,
   }, token);
 
   // 3. Marker line — the poll-driven state machine reads its timestamp.

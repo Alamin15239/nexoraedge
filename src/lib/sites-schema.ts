@@ -95,4 +95,36 @@ async function run(db: PrismaClient) {
   await db.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS "DeploymentLog_deploymentId_idx" ON "DeploymentLog"("deploymentId")`
   );
+  await db.$executeRawUnsafe(
+    `CREATE TABLE IF NOT EXISTS "SiteDomain" (
+       "id" TEXT NOT NULL PRIMARY KEY,
+       "siteId" TEXT NOT NULL,
+       "userId" TEXT NOT NULL,
+       "domain" TEXT NOT NULL,
+       "status" TEXT NOT NULL DEFAULT 'PENDING',
+       "verificationToken" TEXT NOT NULL,
+       "recordType" TEXT,
+       "dnsError" TEXT,
+       "lastCheckedAt" DATETIME,
+       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       "updatedAt" DATETIME NOT NULL,
+       CONSTRAINT "SiteDomain_siteId_fkey" FOREIGN KEY ("siteId") REFERENCES "Site" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+     )`
+  );
+  await db.$executeRawUnsafe(
+    `CREATE TABLE IF NOT EXISTS "SiteEnvVar" (
+       "id" TEXT NOT NULL PRIMARY KEY,
+       "siteId" TEXT NOT NULL,
+       "key" TEXT NOT NULL,
+       "value" TEXT NOT NULL,
+       "isSecret" BOOLEAN NOT NULL DEFAULT false,
+       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       "updatedAt" DATETIME NOT NULL,
+       CONSTRAINT "SiteEnvVar_siteId_fkey" FOREIGN KEY ("siteId") REFERENCES "Site" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+     )`
+  );
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "SiteDomain_domain_key" ON "SiteDomain"("domain")`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_siteId_idx" ON "SiteDomain"("siteId")`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SiteDomain_userId_idx" ON "SiteDomain"("userId")`);
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "SiteEnvVar_siteId_key_key" ON "SiteEnvVar"("siteId", "key")`);
 }

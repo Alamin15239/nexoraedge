@@ -1,0 +1,105 @@
+/* Per-site environment variables (Vercel-style): full CRUD, stored in D1,
+   injected into NexoraEdge remote builds on GitHub Actions at build time. */
+
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { ensureSitesSchema } from "@/lib/sites-schema";
+import type { SiteEnvVarItem } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_VARS = 50;
+const MAX_VALUE_LENGTH = 4000;
+
+function toEnvVarItem(v: {
+  id: string;
+  siteId: string;
+  key: string;
+  value: string;
+  isSecret: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}): SiteEnvVarItem {
+  return {
+    id: v.id,
+    siteId: v.siteId,
+    key: v.key,
+    value: v.value,
+    isSecret: v.isSecret,
+    createdAt: v.createdAt.toISOString(),
+    updatedAt: v.updatedAt.toISOString(),
+  };
+}
+
+export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await ctx.params;
+  const db = getDb();
+  await ensureSitesSchema(db);
+
+  const site = await db.site.findFirst({ where: { id, userId: sessionUser.id }, select: { id: true } });
+  if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
+
+  const vars = await db.siteEnvVar.findMany({
+    where: { siteId: id },
+    orderBy: { key: "asc" },
+  });
+  return NextResponse.json({ envVars: vars.map(toEnvVarItem) });
+}
+
+/** Add or update one variable (upsert on key, like re-saving in Vercel). */
+export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await ctx.params;
+  const db = getDb();
+  await ensureSitesSchema(db);
+
+  const site = await db.site.findFirst({ where: { id, userId: sessionUser.id }, select: { id: true } });
+  if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
+
+  let body: { key?: string; value?: string; isSecret?: boolean };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const key = (body.key ?? "").trim();
+  const value = body.value ?? "";
+  const isSecret = Boolean(body.isSecret);
+
+  if (!KEY_PATTERN.test(key)) {
+    return NextResponse.json(
+      { error: "Key must contain only letters, digits and underscores, and start with a letter or underscore" },
+      { status: 400 }
+    );
+  }
+  if (value.length === 0) {
+    return NextResponse.json({ error: "Value cannot be empty" }, { status: 400 });
+  }
+  if (value.length > MAX_VALUE_LENGTH) {
+    return NextResponse.json({ error: `Value is too long (max ${MAX_VALUE_LENGTH} characters)` }, { status: 400 });
+  }
+
+  const existing = await db.siteEnvVar.findUnique({
+    where: { siteId_key: { siteId: id, key } },
+    select: { id: true },
+  });
+  if (!existing && (await db.siteEnvVar.count({ where: { siteId: id } })) >= MAX_VARS) {
+    return NextResponse.json({ error: `Variable limit reached (${MAX_VARS} per site)` }, { status: 400 });
+  }
+
+  const saved = await db.siteEnvVar.upsert({
+    where: { siteId_key: { siteId: id, key } },
+    create: { siteId: id, key, value, isSecret },
+    update: { value, isSecret },
+  });
+
+  return NextResponse.json({ envVar: toEnvVarItem(saved) }, { status: existing ? 200 : 201 });
+}

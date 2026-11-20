@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   GitBranch, Globe2, Loader2, RefreshCw, Trash2, ExternalLink, Plus,
-  Rocket, CheckCircle2, XCircle, X, Search, Github, Link2, Terminal,
+  Rocket, CheckCircle2, XCircle, X, Search, Github, Link2, Terminal, Settings2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import type {
   DeploymentItem, DeploymentLogLine, DeploymentStatusValue,
   GithubRepoItem, SiteItem,
 } from "@/lib/types";
+import { SiteSettingsPanel } from "@/components/dashboard/site-settings";
 import { usernameProblem } from "@/lib/github";
 import { cn } from "@/lib/utils";
 
@@ -97,7 +98,7 @@ function LogLineRow({ line }: { line: DeploymentLogLine }) {
 
 /* ---------- main panel ---------- */
 
-type View = "list" | "deploy" | "monitor";
+type View = "list" | "deploy" | "monitor" | "site";
 
 interface GhState {
   connected: boolean;
@@ -133,6 +134,9 @@ export function SitesPanel() {
   const [deployment, setDeployment] = useState<DeploymentItem | null>(null);
   const [logs, setLogs] = useState<DeploymentLogLine[]>([]);
   const [now, setNow] = useState(Date.now());
+
+  // site settings (domains + environment variables)
+  const [settingsSite, setSettingsSite] = useState<SiteItem | null>(null);
 
   const sinceRef = useRef(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -412,6 +416,19 @@ export function SitesPanel() {
 
   /* ---------- render ---------- */
 
+  if (view === "site" && settingsSite) {
+    return (
+      <SiteSettingsPanel
+        site={settingsSite}
+        onBack={() => {
+          setSettingsSite(null);
+          setView("list");
+          void loadLists();
+        }}
+      />
+    );
+  }
+
   if (view === "monitor" && monitorId) {
     const active = deployment ? ACTIVE_STATUSES.has(deployment.status) : true;
     const elapsed = deployment
@@ -508,6 +525,18 @@ export function SitesPanel() {
                   <Button variant="outline" onClick={() => { setView("deploy"); setSelectedRepo(null); setRepos(null); }} className="border-white/15 hover:bg-white/5">
                     <Plus className="h-4 w-4 mr-1.5" /> New deployment
                   </Button>
+                  {(() => {
+                    const site = sites?.find((s) => s.id === deployment!.siteId);
+                    return site ? (
+                      <Button
+                        variant="outline"
+                        onClick={() => { setSettingsSite(site); setView("site"); }}
+                        className="border-white/15 hover:bg-white/5"
+                      >
+                        <Settings2 className="h-4 w-4 mr-1.5" /> Site settings
+                      </Button>
+                    ) : null;
+                  })()}
                   <Button variant="ghost" onClick={() => setView("list")} className="text-muted-foreground">
                     Back to deployments
                   </Button>
@@ -856,6 +885,16 @@ export function SitesPanel() {
                       {s.status === "FAILED" && (
                         <Badge variant="outline" className="bg-rose-400/10 text-rose-300 border-rose-400/25">Failed</Badge>
                       )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 border-white/15 hover:bg-white/5"
+                        aria-label={`Settings for ${s.name}`}
+                        onClick={() => { setSettingsSite(s); setView("site"); }}
+                      >
+                        <Settings2 className="h-3.5 w-3.5" />
+                        Settings
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"

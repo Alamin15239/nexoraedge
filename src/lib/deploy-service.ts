@@ -4,7 +4,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { SiteError, slugifySubdomain, isValidSubdomain } from "@/lib/sites";
+import { SiteError, slugifySubdomain, isValidSubdomain, subdomainProblem } from "@/lib/sites";
 import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
 
@@ -134,6 +134,8 @@ export async function createDeployment(
     if (!isValidSubdomain(subdomain)) {
       throw new SiteError("Subdomain must be 3-30 characters: letters, numbers, hyphens");
     }
+    const reserved = subdomainProblem(subdomain);
+    if (reserved) throw new SiteError(reserved);
     const clash = await db.site.findUnique({ where: { subdomain }, select: { id: true } });
     if (clash) throw new SiteError(`Subdomain "${subdomain}" is already in use — pick another one`);
     const count = await db.site.count({ where: { userId: input.userId } });
