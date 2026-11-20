@@ -16,8 +16,9 @@ import { checkDomainAvailability } from "../src/lib/domain-availability";
 
 async function fetchTestTarball(): Promise<Uint8Array | null> {
   const candidates = [
+    "https://codeload.github.com/mdn/beginner-html-site-styled/tar.gz/refs/heads/main",
+    "https://codeload.github.com/mdn/beginner-html-site-styled/tar.gz/refs/heads/master",
     "https://api.github.com/repos/mdn/beginner-html-site-styled/tarball",
-    "https://api.github.com/repos/cloudflare/workers-sdk/tarball",
   ];
   for (const url of candidates) {
     try {
