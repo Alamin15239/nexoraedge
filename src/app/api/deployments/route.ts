@@ -4,7 +4,9 @@ import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
 import { parseRepoInput, SiteError } from "@/lib/sites";
-import { GhError } from "@/lib/github";
+import { GhError, getUserToken } from "@/lib/github";
+import { advanceRemoteBuild } from "@/lib/remote-build";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +23,22 @@ export async function GET() {
     take: 30,
     include: { site: { select: { subdomain: true, name: true } } },
   });
+
+  // Keep remote builds moving even when no monitor is open: the dashboard
+  // polls this list every 3s while anything is active.
+  const building = rows.filter((r) => r.status === "BUILDING").slice(0, 2);
+  if (building.length > 0) {
+    try {
+      const { ctx: cfCtx } = getCloudflareContext();
+      const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
+      for (const row of building) {
+        cfCtx.waitUntil(advanceRemoteBuild(db, row.id, ghToken));
+      }
+    } catch {
+      // no Cloudflare context (local dev) — the next poll retries
+    }
+  }
+
   return NextResponse.json({ deployments: rows.map(toDeploymentItem) });
 }
 

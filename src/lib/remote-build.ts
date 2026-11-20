@@ -1,0 +1,672 @@
+/* NexoraEdge remote build — Vercel-style source builds for static-capable
+   repos, executed on GitHub Actions (free, per-repo compute).
+
+   Flow:
+   1. Pipeline detects a build-required framework with no committed output and
+      no server-side markers → startRemoteBuild():
+        - ensure the build workflow + export-patch script exist in the repo
+          (contents API; needs a token with repo + workflow scopes),
+        - dispatch workflow_dispatch with build inputs,
+        - log a "[remote] dispatched" marker line.
+   2. Status endpoints (GET /api/deployments[/id]) call advanceRemoteBuild()
+      inside waitUntil on every poll — the client's 1.2s/3s polling drives the
+      state machine forward (serverless-safe: no long-running waits).
+   3. When the run completes, the artifact zip (nexora-site-<deploymentId>) is
+      downloaded, unpacked with a minimal ZIP reader and published to D1.
+
+   Full-stack repos (API routes, Prisma, next-auth, socket.io…) never reach
+   the dispatcher: they fail with an honest list of what static hosting
+   cannot serve. */
+
+import type { PrismaClient } from "@prisma/client";
+import { SiteError, SITE_LIMITS, contentTypeFor, isIgnoredPath } from "@/lib/sites";
+import {
+  cancelWorkflowRun,
+  deleteArtifact,
+  dispatchWorkflow,
+  getArtifactZip,
+  getFileContents,
+  getRunJobs,
+  listRunArtifacts,
+  listWorkflowRunsForSha,
+  putFileContents,
+} from "@/lib/github";
+import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
+
+export const WORKFLOW_PATH = ".github/workflows/nexora-build.yml";
+export const PATCH_PATH = ".github/nexora-patch-export.cjs";
+export const artifactName = (deploymentId: string) => `nexora-site-${deploymentId}`;
+const DISPATCH_MARKER = "[remote] dispatched";
+const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
+const POLL_LOG_EVERY_MS = 25 * 1000;
+
+/* ---------- files committed to the user's repo ---------- */
+
+function workflowYaml(): string {
+  return `# Managed by NexoraEdge — builds your repository and publishes the static
+# output to NexoraEdge hosting. Do not edit by hand; NexoraEdge updates it
+# automatically on each deploy.
+name: NexoraEdge Build
+on:
+  workflow_dispatch:
+    inputs:
+      deployment_id:
+        description: "NexoraEdge deployment id"
+        required: false
+        default: ""
+      framework:
+        description: "Detected framework key"
+        required: false
+        default: "node"
+      build_command:
+        description: "Build command override"
+        required: false
+        default: ""
+      output_dir:
+        description: "Static output directory (auto = detect)"
+        required: false
+        default: "auto"
+      next_export:
+        description: "Patch next config for static export"
+        required: false
+        default: "false"
+permissions:
+  contents: read
+concurrency:
+  group: nexora-edge-\${{ github.event.inputs.deployment_id }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Patch Next.js for static export
+        if: \${{ github.event.inputs.next_export == 'true' }}
+        run: node .github/nexora-patch-export.cjs
+      - name: Build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CI: "true"
+        run: |
+          CMD="\${{ github.event.inputs.build_command }}"
+          if [ -n "$CMD" ]; then
+            echo "NexoraEdge build command: $CMD"
+            eval "$CMD"
+          else
+            npm run build
+          fi
+      - name: Resolve output directory
+        id: out
+        run: |
+          DIR="\${{ github.event.inputs.output_dir }}"
+          if [ -z "$DIR" ] || [ "$DIR" = "auto" ]; then
+            for c in out dist build _site public docs www site; do
+              if [ -f "$c/index.html" ]; then DIR="$c"; break; fi
+            done
+          fi
+          if [ ! -f "$DIR/index.html" ]; then
+            DIR=$(find . -path ./node_modules -prune -o -name index.html -print 2>/dev/null | head -1 | xargs dirname 2>/dev/null | sed 's|^\\./||')
+          fi
+          if [ -z "$DIR" ] || [ ! -f "$DIR/index.html" ]; then
+            echo "::error::No static output with index.html was produced by the build"
+            exit 1
+          fi
+          echo "NexoraEdge output directory: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-site-\${{ github.event.inputs.deployment_id }}
+          path: \${{ steps.out.outputs.dir }}
+          if-no-files-found: error
+`;
+}
+
+function patchScript(): string {
+  return `// Managed by NexoraEdge — patches next.config for a static export build.
+const fs = require("fs");
+const candidates = ["next.config.js", "next.config.mjs", "next.config.ts"];
+for (const f of candidates) {
+  if (!fs.existsSync(f)) continue;
+  let src = fs.readFileSync(f, "utf8");
+  const before = src;
+  if (/output\\s*:/.test(src)) {
+    src = src.replace(/output\\s*:\\s*(['"])[^'"]*\\1/, "output: 'export'");
+  } else if (/const\\s+nextConfig[^{]*=\\s*\\{/.test(src)) {
+    src = src.replace(/(const\\s+nextConfig[^{]*=\\s*\\{)/, "$1\\n  output: 'export',");
+  } else if (/export\\s+default\\s*\\{/.test(src)) {
+    src = src.replace(/(export\\s+default\\s*\\{)/, "$1\\n  output: 'export',");
+  }
+  if (src === before) {
+    console.error("NexoraEdge: could not patch " + f + " - unrecognised config shape");
+    process.exit(1);
+  }
+  if (/images\\s*:\\s*\\{/.test(src) && !/unoptimized/.test(src)) {
+    src = src.replace(/images\\s*:\\s*\\{/, "images: { unoptimized: true,");
+  } else if (!/images\\s*:/.test(src)) {
+    src = src.replace(/(const\\s+nextConfig[^{]*=\\s*\\{)/, "$1\\n  images: { unoptimized: true },");
+    src = src.replace(/(export\\s+default\\s*\\{)/, "$1\\n  images: { unoptimized: true },");
+  }
+  fs.writeFileSync(f, src);
+  console.log("NexoraEdge: patched " + f + " for static export");
+  process.exit(0);
+}
+console.error("NexoraEdge: no next.config file found to patch");
+process.exit(1);
+`;
+}
+
+/* ---------- server-side capability detection ---------- */
+
+const SERVER_DEP_MARKERS: Array<{ dep: string; label: string }> = [
+  { dep: "next-auth", label: "next-auth (server sessions)" },
+  { dep: "@prisma/client", label: "Prisma ORM" },
+  { dep: "prisma", label: "Prisma ORM" },
+  { dep: "pg", label: "PostgreSQL client (pg)" },
+  { dep: "mysql2", label: "MySQL client (mysql2)" },
+  { dep: "mongodb", label: "MongoDB client" },
+  { dep: "socket.io", label: "socket.io (WebSocket server)" },
+  { dep: "socket.io-client", label: "socket.io (WebSocket server)" },
+  { dep: "express", label: "Express server" },
+  { dep: "redis", label: "Redis client" },
+  { dep: "@vercel/node", label: "Vercel serverless functions" },
+];
+
+const SERVER_FILE_PATTERNS: Array<{ test: (p: string) => boolean; label: string }> = [
+  {
+    test: (p) =>
+      /^(src\/)?(app\/api\/.+\/route\.(ts|tsx|js|jsx)|(pages|src\/pages)\/api\/.+\.(ts|tsx|js|jsx))$/.test(p),
+    label: "API route handlers",
+  },
+  { test: (p) => /^(src\/)?middleware\.(ts|js)$/.test(p), label: "middleware (edge/server)" },
+  { test: (p) => /^(server|app\/server)\.(ts|js|mjs)$/.test(p), label: "custom Node server" },
+  { test: (p) => /^prisma\/schema\.(prisma|sql)$/.test(p), label: "Prisma schema" },
+];
+
+export function findServerMarkers(paths: Iterable<string>, pkgJson: unknown): string[] {
+  const markers = new Set<string>();
+  const deps = ((): Record<string, string> => {
+    if (pkgJson && typeof pkgJson === "object") {
+      const p = pkgJson as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        // a flat pre-merged dependency map is also accepted
+        next?: unknown;
+      };
+      if (p.dependencies || p.devDependencies) return { ...p.dependencies, ...p.devDependencies };
+      return p as unknown as Record<string, string>;
+    }
+    return {};
+  })();
+  for (const m of SERVER_DEP_MARKERS) if (deps[m.dep]) markers.add(m.label);
+  for (const path of paths) {
+    for (const m of SERVER_FILE_PATTERNS) if (m.test(path)) markers.add(m.label);
+  }
+  return [...markers];
+}
+
+export function buildStaticUnsupportedMessage(frameworkLabel: string, markers: string[]): string {
+  const list = markers.length ? markers.join(", ") : "server-side code";
+  return (
+    `${frameworkLabel} detected with server-side features (${list}). ` +
+    "NexoraEdge hosting serves static sites — an app like this needs a Node.js server (e.g. Vercel, Railway or Render) for its API and database. " +
+    "To deploy on NexoraEdge: commit a static build of the frontend (out/ or dist/) and we will serve it — or deploy a pure static site."
+  );
+}
+
+/* ---------- build plan from the detected framework ---------- */
+
+export interface BuildPlan {
+  frameworkKey: string;
+  buildCommand: string; // empty = npm run build
+  outputDir: string; // "auto" = detect in the workflow
+  nextExport: boolean;
+}
+
+export function planBuildForFramework(frameworkLabel: string, deps: Record<string, string>): BuildPlan {
+  const has = (d: string) => Boolean(deps[d]);
+  if (frameworkLabel === "Next.js") {
+    return { frameworkKey: "next", buildCommand: "npx next build", outputDir: "out", nextExport: true };
+  }
+  if (has("vite") || has("@vitejs/plugin-react") || has("@vitejs/plugin-vue")) {
+    return { frameworkKey: "vite", buildCommand: "npm run build", outputDir: "dist", nextExport: false };
+  }
+  if (frameworkLabel === "Create React App") {
+    return { frameworkKey: "cra", buildCommand: "npm run build", outputDir: "build", nextExport: false };
+  }
+  if (frameworkLabel === "Astro") {
+    return { frameworkKey: "astro", buildCommand: "npm run build", outputDir: "dist", nextExport: false };
+  }
+  if (frameworkLabel === "Gatsby") {
+    return { frameworkKey: "gatsby", buildCommand: "npm run build", outputDir: "public", nextExport: false };
+  }
+  if (frameworkLabel === "Angular") {
+    return { frameworkKey: "angular", buildCommand: "npm run build", outputDir: "auto", nextExport: false };
+  }
+  if (frameworkLabel === "Eleventy") {
+    return { frameworkKey: "eleventy", buildCommand: "npm run build", outputDir: "_site", nextExport: false };
+  }
+  return { frameworkKey: "node", buildCommand: "npm run build", outputDir: "auto", nextExport: false };
+}
+
+/* ---------- dispatch (runs inside the deployment waitUntil) ---------- */
+
+export interface DispatchOpts {
+  deploymentId: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  commitSha: string;
+  token: string;
+  plan: BuildPlan;
+}
+
+export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Promise<void> {
+  const { owner, repo, branch, commitSha, token, plan, deploymentId } = opts;
+
+  await deployLog(ctx, "step", "Preparing remote build on GitHub Actions…");
+
+  // 1. Ensure the workflow + patch script exist on the deployed branch.
+  const workflow = workflowYaml();
+  const patch = patchScript();
+  const wfExisting = await getFileContents(owner, repo, WORKFLOW_PATH, branch, token);
+  const patchExisting = await getFileContents(owner, repo, PATCH_PATH, branch, token);
+  if (!patchExisting || atobSafe(patchExisting.content) !== patch) {
+    await deployLog(ctx, "info", "Installing NexoraEdge build workflow into the repository…");
+    await putFileContents(
+      owner,
+      repo,
+      PATCH_PATH,
+      branch,
+      btoaSafe(patch),
+      "chore(nexora): add static-export patch script",
+      patchExisting?.sha ?? null,
+      token
+    );
+  }
+  if (!wfExisting || atobSafe(wfExisting.content) !== workflow) {
+    await deployLog(ctx, "info", "Installing NexoraEdge build workflow into the repository…");
+    await putFileContents(
+      owner,
+      repo,
+      WORKFLOW_PATH,
+      branch,
+      btoaSafe(workflow),
+      "chore(nexora): add NexoraEdge build workflow",
+      wfExisting?.sha ?? null,
+      token
+    );
+  }
+
+  // 2. Dispatch the build.
+  await dispatchWorkflow(owner, repo, "nexora-build.yml", branch, {
+    deployment_id: deploymentId,
+    framework: plan.frameworkKey,
+    build_command: plan.buildCommand,
+    output_dir: plan.outputDir,
+    next_export: plan.nextExport ? "true" : "false",
+  }, token);
+
+  // 3. Marker line — the poll-driven state machine reads its timestamp.
+  await deployLog(ctx, "step", `${DISPATCH_MARKER} at ${new Date().toISOString()} on commit ${commitSha.slice(0, 7)}`);
+  await deployLog(ctx, "info", `Build queued on GitHub Actions (${owner}/${repo}@${branch}, framework: ${plan.frameworkKey}). NexoraEdge polls the run automatically — keep this page open to watch it live.`);
+}
+
+/* ---------- poll-driven state machine (runs inside status-endpoint waitUntil) ---------- */
+
+interface AdvanceDeps {
+  db: PrismaClient;
+  token: string | null;
+}
+
+function atobSafe(b64: string): string {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+}
+
+function btoaSafe(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function lastLogStartingWith(db: PrismaClient, deploymentId: string, prefix: string) {
+  const rows = await db.deploymentLog.findMany({
+    where: { deploymentId, message: { startsWith: prefix } },
+    orderBy: { id: "desc" },
+    take: 1,
+  });
+  return rows[0] ?? null;
+}
+
+/**
+ * Called from GET /api/deployments and GET /api/deployments/[id] via waitUntil.
+ * Throttled by the newest log line (any level): skip if a line was written
+ * less than 3.5s ago — client polls arrive every 1.2s/3s, so at most one
+ * advance runs per ~4s. Level "debug" lines drive the throttle and are
+ * filtered from client responses.
+ */
+export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string, token: string | null): Promise<void> {
+  const ctx: RemoteCtx = { db, deploymentId };
+  const deployment = await db.deployment.findUnique({ where: { id: deploymentId } });
+  if (!deployment) return;
+  if (deployment.status !== "BUILDING") return;
+
+  const newestLog = await db.deploymentLog.findFirst({
+    where: { deploymentId },
+    orderBy: { id: "desc" },
+  });
+  if (newestLog && Date.now() - newestLog.createdAt.getTime() < 3500) return;
+
+  const marker = await lastLogStartingWith(db, deploymentId, DISPATCH_MARKER);
+  if (!marker) return;
+  const dispatchedAt = marker.createdAt.getTime();
+
+  if (!deployment.commitSha) {
+    await failRemote(db, deploymentId, "Remote build dispatched without a commit sha — redeploy.");
+    return;
+  }
+
+  const runs = await listWorkflowRunsForSha(deployment.owner, deployment.repo, deployment.commitSha, token).catch(
+    (e) => null
+  );
+  if (!runs) {
+    await deployLog(ctx, "warn", "Could not reach GitHub Actions — will retry on the next poll.");
+    return;
+  }
+
+  // The run for this deployment: created after dispatch (30s slack), newest first.
+  const run = runs
+    .filter((r) => Date.parse(r.createdAt) >= dispatchedAt - 30000)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  if (!run) {
+    if (Date.now() - dispatchedAt > 3 * 60 * 1000) {
+      await failRemote(
+        db,
+        deploymentId,
+        "GitHub Actions never picked up the build run in 3 minutes — is Actions enabled for this repository?"
+      );
+      return;
+    }
+    await throttledLog(ctx, "info", "Waiting for GitHub Actions to pick up the build…");
+    return;
+  }
+
+  if (run.status === "completed") {
+    if (run.conclusion === "success") {
+      await finishRemoteSuccess(db, ctx, deployment, run.id, token);
+    } else {
+      await finishRemoteFailure(db, ctx, deployment, run, token);
+    }
+    return;
+  }
+
+  // Still queued / in progress — log state transitions only.
+  await throttledLog(
+    ctx,
+    "info",
+    `GitHub Actions run #${run.runNumber}: ${run.status}… (elapsed ${Math.round((Date.now() - dispatchedAt) / 1000)}s)`
+  );
+
+  if (Date.now() - dispatchedAt > BUILD_TIMEOUT_MS) {
+    if (token) await cancelWorkflowRun(deployment.owner, deployment.repo, run.id, token);
+    await failRemote(db, deploymentId, `Remote build timed out after ${BUILD_TIMEOUT_MS / 60000} minutes (${run.htmlUrl})`);
+  }
+}
+
+async function throttledLog(ctx: RemoteCtx, level: "info" | "warn", message: string): Promise<void> {
+  // Log only if the same message was not logged recently (state-transition style).
+  const rows = await ctx.db.deploymentLog.findMany({
+    where: { deploymentId: ctx.deploymentId, message, level },
+    orderBy: { id: "desc" },
+    take: 1,
+  });
+  const last = rows[0];
+  if (last && Date.now() - last.createdAt.getTime() < POLL_LOG_EVERY_MS) return;
+  await deployLog(ctx, level, message);
+}
+
+async function failRemote(db: PrismaClient, deploymentId: string, message: string): Promise<void> {
+  await db.deploymentLog.create({
+    data: { deploymentId, level: "error", message: message.slice(0, 500) },
+  });
+  await db.deploymentLog.create({
+    data: { deploymentId, level: "info", message: "Build failed — no changes were published." },
+  });
+  const dep = await db.deployment.findUnique({ where: { id: deploymentId }, select: { siteId: true } });
+  await db.deployment.update({
+    where: { id: deploymentId },
+    data: { status: "FAILED", error: message.slice(0, 400), finishedAt: new Date() },
+  });
+  if (dep) {
+    await db.site
+      .update({ where: { id: dep.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
+      .catch(() => undefined);
+  }
+}
+
+async function finishRemoteSuccess(
+  db: PrismaClient,
+  ctx: RemoteCtx,
+  deployment: { id: string; siteId: string; owner: string; repo: string },
+  runId: number,
+  token: string | null
+): Promise<void> {
+  if (!token) {
+    await failRemote(db, deployment.id, "Build succeeded on GitHub Actions, but no saved token is available to download the artifact — reconnect GitHub and redeploy.");
+    return;
+  }
+  await deployLog(ctx, "step", "GitHub Actions build succeeded — fetching the built site…");
+  const artifacts = await listRunArtifacts(deployment.owner, deployment.repo, runId, token).catch(() => []);
+  const artifact = artifacts.find((a) => a.name === artifactName(deployment.id) && !a.expired);
+  if (!artifact) {
+    await failRemote(db, deployment.id, "Build succeeded, but the NexoraEdge artifact was not found on the run (expired or upload failed). Redeploy to retry.");
+    return;
+  }
+  await deployLog(ctx, "info", `Downloading artifact "${artifact.name}" (${(artifact.sizeInBytes / 1048576).toFixed(2)} MB)…`);
+  const zip = await getArtifactZip(deployment.owner, deployment.repo, artifact.id, token).catch((e) => {
+    void e;
+    return null;
+  });
+  if (!zip) {
+    await failRemote(db, deployment.id, "Could not download the build artifact from GitHub — redeploy to retry.");
+    return;
+  }
+  void deleteArtifact(deployment.owner, deployment.repo, artifact.id, token);
+
+  let entries: Array<{ path: string; data: Uint8Array }>;
+  try {
+    entries = await unzip(zip);
+  } catch {
+    await failRemote(db, deployment.id, "The build artifact could not be unpacked (invalid zip).");
+    return;
+  }
+  // upload-artifact zips keep the output dir as a common prefix — strip it.
+  const stripped = stripCommonPrefix(entries);
+  const files = collectArtifactFiles(stripped);
+  if (!files.has("index.html")) {
+    await failRemote(db, deployment.id, "The build artifact contains no index.html — check the build output configuration.");
+    return;
+  }
+  await deployLog(ctx, "info", `Artifact unpacked: ${files.size} file(s), ${(sumBytes(files) / 1048576).toFixed(2)} MB`);
+
+  await db.deployment.update({ where: { id: deployment.id }, data: { status: "DEPLOYING" } });
+  await deployLog(ctx, "step", "Publishing to NexoraEdge edge storage…");
+  await publishFiles(db, ctx, deployment.siteId, files, deployment.owner, deployment.repo, deployment.id);
+
+  const sub = await db.site.findUnique({ where: { id: deployment.siteId }, select: { subdomain: true } });
+  await deployLog(ctx, "step", `Deployment READY — live at https://nexoraedge.digital/s/${sub?.subdomain ?? ""}`);
+  await db.deployment.update({
+    where: { id: deployment.id },
+    data: {
+      status: "SUCCESS",
+      fileCount: files.size,
+      totalSize: sumBytes(files),
+      warnings: "Built on GitHub Actions by NexoraEdge",
+      finishedAt: new Date(),
+    },
+  });
+  await db.site.update({ where: { id: deployment.siteId }, data: { status: "ACTIVE", lastError: null } }).catch(() => undefined);
+}
+
+async function finishRemoteFailure(
+  db: PrismaClient,
+  ctx: RemoteCtx,
+  deployment: { id: string; siteId: string; owner: string; repo: string },
+  run: { id: number; conclusion: string | null; htmlUrl: string; runNumber: number },
+  token: string | null
+): Promise<void> {
+  let stepHint = "";
+  if (token) {
+    const jobs = await getRunJobs(deployment.owner, deployment.repo, run.id, token).catch(() => []);
+    const failedSteps = jobs.flatMap((j) => j.steps.filter((s) => s.conclusion === "failure").map((s) => s.name));
+    if (failedSteps.length) stepHint = ` (failed step: ${failedSteps[0]})`;
+  }
+  await failRemote(
+    db,
+    deployment.id,
+    `GitHub Actions run #${run.runNumber} finished with "${run.conclusion ?? "unknown"}"${stepHint}. Full logs: ${run.htmlUrl}`
+  );
+}
+
+/* ---------- artifact zip → deployable files ---------- */
+
+function readU32(b: Uint8Array, off: number): number {
+  return b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24);
+}
+function readU16(b: Uint8Array, off: number): number {
+  return b[off] | (b[off + 1] << 8);
+}
+
+/** Minimal ZIP reader: central directory + stored / deflate-raw entries. */
+export async function unzip(zip: Uint8Array): Promise<Array<{ path: string; data: Uint8Array }>> {
+  // Locate End Of Central Directory (signature 0x06054b50) within the tail.
+  let eocd = -1;
+  const scanFrom = Math.max(0, zip.length - 66000);
+  for (let i = zip.length - 22; i >= scanFrom; i--) {
+    if (zip[i] === 0x50 && zip[i + 1] === 0x4b && zip[i + 2] === 0x05 && zip[i + 3] === 0x06) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new SiteError("Not a valid zip archive (no central directory)");
+  const entryCount = readU16(zip, eocd + 10);
+  let cdOffset = readU32(zip, eocd + 16);
+
+  const entries: Array<{ path: string; data: Uint8Array }> = [];
+  const decoder = new TextDecoder();
+  for (let n = 0; n < entryCount; n++) {
+    if (cdOffset + 46 > zip.length) break;
+    if (!(zip[cdOffset] === 0x50 && zip[cdOffset + 1] === 0x4b && zip[cdOffset + 2] === 0x01 && zip[cdOffset + 3] === 0x02)) break;
+    const method = readU16(zip, cdOffset + 10);
+    const compressedSize = readU32(zip, cdOffset + 20);
+    const nameLen = readU16(zip, cdOffset + 28);
+    const extraLen = readU16(zip, cdOffset + 30);
+    const commentLen = readU16(zip, cdOffset + 32);
+    const localOffset = readU32(zip, cdOffset + 42);
+    const name = decoder.decode(zip.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith("/")) continue; // directory entry
+
+    // Local header: skip its own name+extra (may differ from central dir with data descriptors).
+    if (localOffset + 30 > zip.length) continue;
+    const lNameLen = readU16(zip, localOffset + 26);
+    const lExtraLen = readU16(zip, localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > zip.length) continue;
+    const raw = zip.subarray(dataStart, dataEnd);
+    if (method === 0) {
+      entries.push({ path: name, data: new Uint8Array(raw) });
+    } else if (method === 8) {
+      entries.push({ path: name, data: await inflateRaw(raw) });
+    } else {
+      throw new SiteError(`Unsupported zip compression method ${method} for ${name}`);
+    }
+  }
+  return entries;
+}
+
+async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const ds = new DecompressionStream("deflate-raw");
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(ds);
+  const buf = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+function stripCommonPrefix(entries: Array<{ path: string; data: Uint8Array }>): Array<{ path: string; data: Uint8Array }> {
+  if (entries.length === 0) return entries;
+  const firstSegments = new Set(entries.map((e) => e.path.split("/")[0]));
+  if (firstSegments.size !== 1) return entries;
+  const prefix = `${[...firstSegments][0]}/`;
+  return entries.map((e) => ({ path: e.path.slice(prefix.length), data: e.data })).filter((e) => e.path.length > 0);
+}
+
+function collectArtifactFiles(entries: Array<{ path: string; data: Uint8Array }>): Map<string, { data: Uint8Array; contentType: string }> {
+  const files = new Map<string, { data: Uint8Array; contentType: string }>();
+  let totalSize = 0;
+  let skippedTooBig = 0;
+  for (const entry of entries) {
+    if (isIgnoredPath(entry.path)) continue;
+    if (entry.data.length > SITE_LIMITS.maxFileBytes) {
+      skippedTooBig += 1;
+      continue;
+    }
+    if (files.size >= SITE_LIMITS.maxFiles) break;
+    if (totalSize + entry.data.length > SITE_LIMITS.maxTotalBytes) break;
+    files.set(entry.path, { data: entry.data, contentType: contentTypeFor(entry.path) });
+    totalSize += entry.data.length;
+  }
+  return files;
+}
+
+function sumBytes(files: Map<string, { data: Uint8Array; contentType: string }>): number {
+  let total = 0;
+  for (const f of files.values()) total += f.data.length;
+  return total;
+}
+
+/* ---------- publish (shared shape with deploy-pipeline.publish) ---------- */
+
+async function publishFiles(
+  db: PrismaClient,
+  ctx: RemoteCtx,
+  siteId: string,
+  files: Map<string, { data: Uint8Array; contentType: string }>,
+  owner: string,
+  repo: string,
+  deploymentId: string
+): Promise<void> {
+  const rows = [...files.entries()].map(([path, file]) => ({
+    siteId,
+    path,
+    contentType: file.contentType,
+    size: file.data.length,
+    data: Buffer.from(file.data).toString("base64"),
+  }));
+  await db.siteFile.deleteMany({ where: { siteId } });
+  for (let i = 0; i < rows.length; i += 10) {
+    await db.siteFile.createMany({ data: rows.slice(i, i + 10) });
+  }
+  await db.site.update({
+    where: { id: siteId },
+    data: {
+      status: "ACTIVE",
+      lastError: null,
+      repoUrl: `https://github.com/${owner}/${repo}`,
+      fileCount: files.size,
+      totalSize: rows.reduce((sum, r) => sum + r.size, 0),
+    },
+  });
+  void deploymentId;
+}

@@ -10,8 +10,9 @@
    - Private repos (user token): git trees API → raw.githubusercontent blobs.
 
    Everything is honest: file counts, sizes, warnings and failures come from
-   real network data. Framework projects without committed static output fail
-   with a clear message — the demo runner serves static output only. */
+   real network data. Build-required frameworks without committed static
+   output are built remotely on GitHub Actions (remote-build.ts); repos with
+   server-side features fail with an honest explanation. */
 
 import type { PrismaClient } from "@prisma/client";
 import {
@@ -24,6 +25,12 @@ import {
   detectRootPrefix,
 } from "@/lib/sites";
 import { ghRaw, getLatestCommit, getRepoMeta, getRepoTree } from "@/lib/github";
+import {
+  buildStaticUnsupportedMessage,
+  findServerMarkers,
+  planBuildForFramework,
+  startRemoteBuild,
+} from "@/lib/remote-build";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -375,9 +382,47 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
     if (!hasIndex) {
       const prefix = detectRootPrefix([...files.keys()]);
       if (framework?.buildRequired) {
-        throw new SiteError(
-          `${framework.label} detected, but no committed build output was found. The NexoraEdge demo runner serves static output — commit your dist/ (or docs/) build folder, or deploy a plain HTML site.`
+        // Static-capable repos are built remotely on GitHub Actions; repos with
+        // server-side features cannot be served at all — fail honestly.
+        const pkgEntry = files.get("package.json");
+        let deps: Record<string, string> = {};
+        if (pkgEntry) {
+          try {
+            const pkg = JSON.parse(new TextDecoder().decode(pkgEntry.data)) as {
+              dependencies?: Record<string, string>;
+              devDependencies?: Record<string, string>;
+            };
+            deps = { ...pkg.dependencies, ...pkg.devDependencies };
+          } catch {
+            // malformed package.json — marker detection proceeds on files only
+          }
+        }
+        const markers = findServerMarkers([...files.keys()], deps);
+        if (markers.length > 0) {
+          await log(ctx, "warn", "Server-side features detected — static hosting cannot serve this app:", 150);
+          for (const m of markers) await log(ctx, "warn", `• ${m}`, 120);
+          throw new SiteError(buildStaticUnsupportedMessage(framework.label, markers));
+        }
+        if (!opts.token) {
+          throw new SiteError(
+            `${framework.label} detected without committed static output. NexoraEdge can build it remotely on GitHub Actions — connect a GitHub token (classic, scopes: repo + workflow) in the Git panel and redeploy.`
+          );
+        }
+        const plan = planBuildForFramework(framework.label, deps);
+        await startRemoteBuild(
+          { db: ctx.db, deploymentId: ctx.opts.deploymentId },
+          {
+            deploymentId: ctx.opts.deploymentId,
+            owner: opts.owner,
+            repo: opts.repo,
+            branch: opts.branch,
+            commitSha: commit.sha,
+            token: opts.token,
+            plan,
+          }
         );
+        // Build runs remotely now; the status endpoints drive it forward.
+        return;
       }
       throw new SiteError(
         prefix

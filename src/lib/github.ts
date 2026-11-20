@@ -229,3 +229,207 @@ export async function getRepoTree(
     .map((n) => ({ path: n.path, size: n.size as number }));
   return { truncated: Boolean(data.truncated), files };
 }
+
+/* ---------- contents + Actions API (remote build) ---------- */
+
+export async function getFileContents(
+  owner: string,
+  repo: string,
+  path: string,
+  ref: string,
+  token: string | null
+): Promise<{ sha: string; content: string } | null> {
+  const res = await ghFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}?ref=${encodeURIComponent(ref)}`,
+    token
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new GhError(`GitHub API returned ${res.status} while reading ${path}`, res.status);
+  const data = (await res.json()) as { sha?: string; content?: string; encoding?: string };
+  if (!data.sha || data.encoding !== "base64" || typeof data.content !== "string") return null;
+  return { sha: data.sha, content: data.content.replace(/\n/g, "") };
+}
+
+/** Create or update a file via the contents API. Returns the new file sha. */
+export async function putFileContents(
+  owner: string,
+  repo: string,
+  path: string,
+  branch: string,
+  contentBase64: string,
+  message: string,
+  existingSha: string | null,
+  token: string
+): Promise<string> {
+  const res = await ghFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`,
+    token,
+    15000
+  );
+  if (res.status === 403) {
+    throw new GhError(
+      "GitHub refused the write — your token needs the workflow scope (classic token with repo + workflow) to install build files. Regenerate the token, reconnect, and redeploy.",
+      403
+    );
+  }
+  if (!res.ok && res.status !== 404) {
+    throw new GhError(`GitHub API returned ${res.status} while writing ${path}`, res.status);
+  }
+  const body: Record<string, unknown> = { message, content: contentBase64, branch };
+  if (existingSha) body.sha = existingSha;
+  const put = await fetch(`${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}`, {
+    method: "PUT",
+    headers: { ...headers(token), "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (put.status === 403) {
+    throw new GhError(
+      "GitHub refused the write — your token needs the workflow scope (classic token with repo + workflow) to install build files. Regenerate the token, reconnect, and redeploy.",
+      403
+    );
+  }
+  if (!put.ok) {
+    throw new GhError(`GitHub API returned ${put.status} while writing ${path}`, put.status);
+  }
+  const data = (await put.json()) as { content?: { sha?: string } };
+  if (!data.content?.sha) throw new GhError("GitHub did not confirm the file write", 502);
+  return data.content.sha;
+}
+
+export async function dispatchWorkflow(
+  owner: string,
+  repo: string,
+  workflowFile: string,
+  ref: string,
+  inputs: Record<string, string>,
+  token: string
+): Promise<void> {
+  const res = await ghFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${workflowFile}/dispatches`,
+    token,
+    15000
+  );
+  if (res.status === 403 || res.status === 404) {
+    throw new GhError(
+      "GitHub refused to dispatch the build — your token needs repo + workflow scopes, and Actions must be enabled on this repository.",
+      res.status === 404 ? 404 : 403
+    );
+  }
+  if (!res.ok && res.status !== 204) {
+    throw new GhError(`GitHub API returned ${res.status} while dispatching the build`, res.status);
+  }
+}
+
+export interface GhRun {
+  id: number;
+  status: string;
+  conclusion: string | null;
+  htmlUrl: string;
+  runNumber: number;
+  createdAt: string;
+}
+
+export async function listWorkflowRunsForSha(
+  owner: string,
+  repo: string,
+  sha: string,
+  token: string | null
+): Promise<GhRun[]> {
+  const data = await ghJson<{
+    workflow_runs?: Array<{
+      id: number;
+      status: string;
+      conclusion: string | null;
+      html_url: string;
+      run_number: number;
+      created_at: string;
+    }>;
+  }>(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=10`,
+    token
+  );
+  return (data.workflow_runs ?? []).map((r) => ({
+    id: r.id,
+    status: r.status,
+    conclusion: r.conclusion,
+    htmlUrl: r.html_url,
+    runNumber: r.run_number,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function getRunJobs(
+  owner: string,
+  repo: string,
+  runId: number,
+  token: string | null
+): Promise<Array<{ name: string; status: string; conclusion: string | null; steps: Array<{ name: string; conclusion: string | null }> }>> {
+  const data = await ghJson<{
+    jobs?: Array<{
+      name: string;
+      status: string;
+      conclusion: string | null;
+      steps?: Array<{ name: string; conclusion: string | null }>;
+    }>;
+  }>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/jobs?per_page=20`, token);
+  return (data.jobs ?? []).map((j) => ({
+    name: j.name,
+    status: j.status,
+    conclusion: j.conclusion,
+    steps: j.steps ?? [],
+  }));
+}
+
+export async function listRunArtifacts(
+  owner: string,
+  repo: string,
+  runId: number,
+  token: string | null
+): Promise<Array<{ id: number; name: string; sizeInBytes: number; expired: boolean }>> {
+  const data = await ghJson<{
+    artifacts?: Array<{ id: number; name: string; size_in_bytes: number; expired: boolean }>;
+  }>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/artifacts?per_page=20`, token);
+  return (data.artifacts ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    sizeInBytes: a.size_in_bytes,
+    expired: a.expired,
+  }));
+}
+
+/** Download an artifact zip. Follows the 302 to the signed URL. */
+export async function getArtifactZip(owner: string, repo: string, artifactId: number, token: string): Promise<Uint8Array> {
+  const res = await ghFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${artifactId}/zip`,
+    token,
+    60000
+  );
+  if (!res.ok) throw new GhError(`GitHub API returned ${res.status} while downloading the build artifact`, res.status);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export async function deleteArtifact(owner: string, repo: string, artifactId: number, token: string): Promise<void> {
+  await fetch(`${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${artifactId}`, {
+    method: "DELETE",
+    headers: headers(token),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => undefined);
+}
+
+export async function cancelWorkflowRun(owner: string, repo: string, runId: number, token: string): Promise<void> {
+  await fetch(`${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/cancel`, {
+    method: "POST",
+    headers: headers(token),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => undefined);
+}

@@ -3,6 +3,9 @@ import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { toDeploymentItem } from "@/lib/deploy-service";
+import { getUserToken } from "@/lib/github";
+import { advanceRemoteBuild } from "@/lib/remote-build";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +29,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   });
   if (!deployment) return NextResponse.json({ error: "Deployment not found" }, { status: 404 });
 
+  // Remote builds (GitHub Actions) are driven by client polling: every status
+  // poll schedules one throttled advance step inside waitUntil.
+  if (deployment.status === "BUILDING") {
+    try {
+      const { ctx: cfCtx } = getCloudflareContext();
+      const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
+      cfCtx.waitUntil(advanceRemoteBuild(db, id, ghToken));
+    } catch {
+      // no Cloudflare context (local dev) — the next poll retries
+    }
+  }
+
   const logs = await db.deploymentLog.findMany({
-    where: { deploymentId: id, id: { gt: since } },
+    where: { deploymentId: id, id: { gt: since }, level: { not: "debug" } },
     orderBy: { id: "asc" },
     take: 200,
   });

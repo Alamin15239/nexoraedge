@@ -590,7 +590,7 @@ export function SitesPanel() {
                   </div>
                 </div>
                 <p className="sm:col-span-2 text-xs text-muted-foreground">
-                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Tokens are stored on your NexoraEdge account and used only to read repositories — they are never shown again after saving.
+                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Use a classic token with <span className="font-medium">repo + workflow</span> scopes: NexoraEdge builds framework projects in your repository via GitHub Actions. Tokens are stored on your account, used only for your repositories, and never shown again after saving.
                 </p>
               </div>
             )}
