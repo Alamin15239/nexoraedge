@@ -1,7 +1,14 @@
 /* Real domain availability checks for the Workers runtime.
-   Layer 1: RDAP (rdap.org bootstrap → authoritative registry answer).
-   Layer 2: DNS-over-HTTPS (Cloudflare) as confirmation and fallback.
-   All network calls are plain fetch — no Node APIs, Workers-safe. */
+   Layer 1: RDAP against the authoritative registry, endpoints resolved via the
+            IANA bootstrap file (https://data.iana.org/rdap/dns.json, cached
+            per isolate). Bypasses rdap.org entirely — rdap.org is itself a
+            Cloudflare-proxied zone, and Workers cannot fetch foreign
+            Cloudflare-proxied hostnames, which made every rdap.org call fail
+            inside the Workers runtime.
+   Layer 2: rdap.org bootstrap service as a secondary (covers TLDs missing
+            from the IANA file; works outside Workers and for unproxied runs).
+   Layer 3: DNS-over-HTTPS (Cloudflare) as confirmation and last-resort
+            fallback. All network calls are plain fetch — Workers-safe. */
 
 export type AvailabilityStatus = "available" | "taken" | "unknown";
 export type AvailabilityVia = "rdap" | "dns" | "rdap+dns";
@@ -11,8 +18,83 @@ export interface AvailabilityCheck {
   via: AvailabilityVia;
 }
 
-async function fetchWithTimeout(url: string, init?: RequestInit, ms = 7000): Promise<Response> {
+async function fetchWithTimeout(url: string, init?: RequestInit, ms = 10000): Promise<Response> {
   return fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+}
+
+/* ---------- IANA RDAP bootstrap (per-isolate cache, 24 h) ---------- */
+
+const BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json";
+const BOOTSTRAP_TTL_MS = 24 * 60 * 60 * 1000;
+
+let bootstrapCache: { map: Map<string, string[]>; fetchedAt: number } | null = null;
+let bootstrapInFlight: Promise<Map<string, string[]>> | null = null;
+
+async function loadBootstrap(): Promise<Map<string, string[]>> {
+  if (bootstrapCache && Date.now() - bootstrapCache.fetchedAt < BOOTSTRAP_TTL_MS) {
+    return bootstrapCache.map;
+  }
+  bootstrapInFlight ??= (async () => {
+    try {
+      const res = await fetchWithTimeout(BOOTSTRAP_URL, { headers: { accept: "application/json" } }, 12000);
+      if (!res.ok) throw new Error(`IANA bootstrap HTTP ${res.status}`);
+      const json = (await res.json()) as { services?: Array<[string[], string[]]> };
+      const map = new Map<string, string[]>();
+      for (const [tlds, urls] of json.services ?? []) {
+        for (const tld of tlds) map.set(tld.toLowerCase(), urls);
+      }
+      bootstrapCache = { map, fetchedAt: Date.now() };
+      return map;
+    } catch (error) {
+      console.warn("[domain-check] IANA bootstrap unavailable:", error instanceof Error ? error.message : error);
+      return new Map<string, string[]>(); // not cached as success — retried next request
+    } finally {
+      bootstrapInFlight = null;
+    }
+  })();
+  return bootstrapInFlight;
+}
+
+/* ---------- RDAP verdicts ---------- */
+
+type RdapVerdict = "registered" | "not-found" | "error";
+
+async function rdapQuery(url: string): Promise<RdapVerdict> {
+  try {
+    const res = await fetchWithTimeout(url, {
+      redirect: "follow",
+      headers: { accept: "application/rdap+json" },
+    });
+    if (res.status === 200) return "registered";
+    if (res.status === 404) return "not-found";
+    // 429/5xx/odd codes — treat as failure of this endpoint
+    return "error";
+  } catch {
+    return "error";
+  }
+}
+
+async function rdapStatus(domain: string, tld: string): Promise<RdapVerdict> {
+  const tldKey = tld.replace(/^\./, "").toLowerCase();
+
+  // Primary: authoritative registry endpoint from the IANA bootstrap.
+  const bootstrap = await loadBootstrap();
+  const registryUrls = bootstrap.get(tldKey) ?? [];
+  let sawError = false;
+  for (const base of registryUrls.slice(0, 2)) {
+    const verdict = await rdapQuery(`${base.replace(/\/$/, "")}/domain/${encodeURIComponent(domain)}`);
+    if (verdict !== "error") return verdict;
+    sawError = true;
+  }
+
+  // Secondary: rdap.org bootstrap service (redirects to the registry).
+  const viaRdapOrg = await rdapQuery(`https://rdap.org/domain/${encodeURIComponent(domain)}`);
+  if (viaRdapOrg !== "error") return viaRdapOrg;
+
+  if (sawError || registryUrls.length === 0) {
+    console.warn(`[domain-check] RDAP unreachable for ${domain} (registry urls: ${registryUrls.length})`);
+  }
+  return "error";
 }
 
 /** NS lookup via Cloudflare DNS-over-HTTPS. */
@@ -33,21 +115,6 @@ async function dnsHasNS(domain: string): Promise<"yes" | "nxdomain" | "unknown">
   }
 }
 
-/** RDAP lookup via rdap.org (redirects to the authoritative registry). */
-async function rdapStatus(domain: string): Promise<"registered" | "not-found" | "error"> {
-  try {
-    const res = await fetchWithTimeout(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
-      redirect: "follow",
-      headers: { accept: "application/rdap+json" },
-    });
-    if (res.status === 200) return "registered";
-    if (res.status === 404) return "not-found";
-    return "error";
-  } catch {
-    return "error";
-  }
-}
-
 /**
  * Decide availability for a single domain.
  * - RDAP registered → taken.
@@ -57,7 +124,7 @@ async function rdapStatus(domain: string): Promise<"registered" | "not-found" | 
  */
 export async function checkDomainAvailability(name: string, tld: string): Promise<AvailabilityCheck> {
   const domain = `${name}${tld}`;
-  const [rdap, dns] = await Promise.all([rdapStatus(domain), dnsHasNS(domain)]);
+  const [rdap, dns] = await Promise.all([rdapStatus(domain, tld), dnsHasNS(domain)]);
 
   if (rdap === "registered") return { status: "taken", via: "rdap" };
 
