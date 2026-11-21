@@ -1,21 +1,29 @@
-/* GitHub App integration (Vercel-style "Install → pick repos → deploy") —
-   fully automatic via GitHub's MANIFEST FLOW:
+/* GitHub App integration — the platform's own GitHub App, provisioned
+   automatically through GitHub's documented MANIFEST FLOW, giving customers
+   a Vercel-style experience: one click, no personal access tokens.
 
-   1. The dashboard "Install" button redirects to
-      github.com/configurations/apps/new?state=<manifest> when no app exists
-      yet. The manifest pre-fills name, permissions and callback URLs.
-   2. The user clicks "Create GitHub App" (one click — everything pre-filled).
-   3. GitHub redirects back with a `code`; we exchange it at
-      /app-manifests/{code}/conversions and receive the FULL credentials
-      (id, slug, private key) — saved to D1 automatically. No secrets to
-      configure, no key downloads.
-   4. Redirect straight to the install page → user picks repos → done.
+   ── GitHub standard flow (docs.github.com: "Registering a GitHub App from
+      a manifest" + "Installing your GitHub App") ──────────────────────────
 
-   Auth model: the App JWT (RS256, iss = app id, ~9 min) signs installation-
-   token requests; installation tokens (1 h) drive repo listing, workflow
-   install/dispatch — everything the PAT used to. Private keys are PKCS#1
-   PEM (GitHub's format); WebCrypto needs PKCS#8, so we do the small ASN.1
-   wrap ourselves. Stored in D1 (GithubAppConfig), like the GithubToken. */
+   CREATE  The dashboard's Install button POSTs a manifest (form field
+           `manifest`) to github.com/settings/apps/new — GitHub shows a
+           pre-filled creation page; one click on "Create GitHub App" and
+           GitHub redirects back to redirect_url with a temporary `code`.
+   EXCHANGE  The callback exchanges that code at
+           POST /app-manifests/{code}/conversions and receives the full
+           credentials (App ID, slug, private key) — stored in D1.
+   INSTALL  The user opens the app's page on GitHub (owner settings —
+           github.com/settings/apps/<slug>) and clicks "Install App",
+           choosing repositories. GitHub then redirects to the app's
+           setup_url = our callback, which records the installation
+           (bound by install-state, config creator, or account match).
+   USE  Installation tokens (1 h, RS256 App JWT exchange) power repo
+           listing, workflow install/dispatch and GHCR pulls — everything
+           the PAT used to.
+
+   Never link github.com/apps/<slug> public pages: they 404 for apps that
+   are not publicly listed. Owner settings pages and our own routes only.
+   ─────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
@@ -26,6 +34,7 @@ export interface GithubAppConfig {
   appId: string;
   slug: string;
   pem: string;
+  createdBy: string | null;
 }
 
 export interface GhRepo {
@@ -40,20 +49,22 @@ export interface GhRepo {
   pushedAt: string | null;
 }
 
-/* ---------- configuration (from D1, created via manifest flow) ---------- */
+const USER_AGENT = "NexoraEdge-Deploy";
+const GH_JSON = "application/vnd.github+json";
 
-export async function getAppConfig(
-  db: PrismaClient
-): Promise<(GithubAppConfig & { createdBy: string | null }) | null> {
+/* ══════════════════ 1. CONFIG (D1 singleton) ══════════════════ */
+
+export async function getAppConfig(db: PrismaClient): Promise<GithubAppConfig | null> {
   const row = await db.githubAppConfig.findFirst().catch(() => null);
-  return row ? { appId: row.appId, slug: row.slug, pem: row.pem, createdBy: row.createdBy ?? null } : null;
+  if (!row) return null;
+  return { appId: row.appId, slug: row.slug, pem: row.pem, createdBy: row.createdBy ?? null };
 }
 
 export async function appConfigured(db: PrismaClient): Promise<boolean> {
   return (await getAppConfig(db)) !== null;
 }
 
-/* ---------- PEM / DER handling ---------- */
+/* ══════════════════ 2. CRYPTO: PEM → JWT ══════════════════ */
 
 function pemToDer(pem: string): { der: Uint8Array; isPkcs1: boolean } {
   const body = pem
@@ -72,9 +83,9 @@ function pemToDer(pem: string): { der: Uint8Array; isPkcs1: boolean } {
   return { der, isPkcs1 };
 }
 
-/** Wrap a PKCS#1 RSAPrivateKey DER blob into a PKCS#8 PrivateKeyInfo. */
+/** Wrap PKCS#1 RSAPrivateKey DER into PKCS#8 PrivateKeyInfo (WebCrypto format). */
 function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array {
-  const contentLen = 3 /* 02 01 00 */ + 15 /* algid */ + 4 /* 04 82 LL LL */ + pkcs1.length;
+  const contentLen = 3 + 15 + 4 + pkcs1.length;
   const header = new Uint8Array([
     0x30, 0x82, (contentLen >> 8) & 0xff, contentLen & 0xff,
     0x02, 0x01, 0x00,
@@ -85,6 +96,12 @@ function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array {
   out.set(header, 0);
   out.set(pkcs1, header.length);
   return out;
+}
+
+function b64urlBytes(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 let cachedKey: { key: CryptoKey; pem: string } | null = null;
@@ -103,17 +120,7 @@ async function appSigningKey(config: GithubAppConfig): Promise<CryptoKey> {
   return key;
 }
 
-function b64urlBytes(bytes: Uint8Array): string {
-  let bin = "";
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function b64urlJson(value: unknown): string {
-  return b64urlBytes(new TextEncoder().encode(JSON.stringify(value)));
-}
-
-/** RS256 App JWT (iss = app id, ~8 min validity) for installation APIs. */
+/** RS256 App JWT (iss = app id, ~8 min validity). */
 export async function appJwt(config: GithubAppConfig): Promise<string> {
   const key = await appSigningKey(config);
   const now = Math.floor(Date.now() / 1000);
@@ -126,7 +133,92 @@ export async function appJwt(config: GithubAppConfig): Promise<string> {
   return `${signingInput}.${b64urlBytes(new Uint8Array(signature))}`;
 }
 
-/* ---------- installation tokens ---------- */
+function b64urlJson(value: unknown): string {
+  return b64urlBytes(new TextEncoder().encode(JSON.stringify(value)));
+}
+
+/* ══════════════════ 3. MANIFEST FLOW (create the app) ══════════════════ */
+
+/** The manifest GitHub's creation page reads (POSTed form field `manifest`). */
+export function buildManifest(userId: string, origin: string): Record<string, unknown> {
+  const callback = `${origin}/api/github/app/callback`;
+  return {
+    // App names are globally unique on GitHub — a short random suffix avoids
+    // collisions; the user can still edit the name on the creation page.
+    name: `NexoraEdge-${Math.random().toString(36).slice(2, 6)}`,
+    url: origin,
+    hook_attributes: { url: callback, active: false },
+    redirect_url: `${callback}?uid=${encodeURIComponent(userId)}`,
+    callback_urls: [callback],
+    setup_url: callback, // post-install redirect comes through the recorder
+    public: false,
+    // Contents write: workflow install + dispatch · Actions write: builds ·
+    // Packages read: pull GHCR images (manifest values are read | write).
+    default_permissions: { contents: "write", actions: "write", packages: "read" },
+    default_events: [],
+  };
+}
+
+/**
+ * The handoff page GitHub's flow requires: the manifest must arrive as a
+ * POSTed form field, so we render an auto-submitting form (Probot pattern)
+ * with the CSRF state in the action URL.
+ */
+export function installFormHtml(manifest: Record<string, unknown>, state: string): string {
+  const escape = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Creating the NexoraEdge GitHub App…</title></head>` +
+    `<body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">` +
+    `<div style="text-align:center"><h1 style="font-weight:500">Creating the NexoraEdge GitHub App…</h1>` +
+    `<p style="color:#9fb0d0">Redirecting to GitHub — click Continue below if nothing happens.</p>` +
+    `<form action="https://github.com/settings/apps/new?state=${encodeURIComponent(state)}" method="post" id="manifest-form">` +
+    `<input type="hidden" name="manifest" value="${escape(JSON.stringify(manifest))}">` +
+    `<noscript><button type="submit" style="padding:10px 20px;background:#8b5cf6;color:#fff;border:0;border-radius:8px;font-size:15px">Continue to GitHub</button></noscript>` +
+    `</form></div>` +
+    `<script>document.getElementById("manifest-form").submit();</script></body></html>`;
+}
+
+/** Exchange the temporary code for the app credentials; store them (singleton). */
+export async function convertManifestCode(db: PrismaClient, code: string, createdBy?: string): Promise<{ slug: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+      method: "POST",
+      headers: { Accept: GH_JSON, "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new GithubAppError("Could not reach api.github.com to create the app — try again.");
+  }
+  if (!res.ok) throw new GithubAppError(`GitHub refused the app creation (HTTP ${res.status}) — the code may be expired; click Install again.`);
+  const app = (await res.json()) as {
+    id: number;
+    slug: string;
+    pem: string;
+    client_id?: string;
+    client_secret?: string;
+    webhook_secret?: string;
+  };
+  if (!app.id || !app.slug || !app.pem) throw new GithubAppError("GitHub returned incomplete app credentials — recreate the app.");
+
+  const data = {
+    appId: String(app.id),
+    slug: app.slug,
+    pem: app.pem,
+    clientId: app.client_id ?? null,
+    clientSecret: app.client_secret ?? null,
+    webhookSecret: app.webhook_secret ?? null,
+    createdBy: createdBy ?? null,
+  };
+  const existing = await db.githubAppConfig.findFirst();
+  if (existing) {
+    await db.githubAppConfig.update({ where: { id: existing.id }, data });
+  } else {
+    await db.githubAppConfig.create({ data });
+  }
+  return { slug: app.slug };
+}
+
+/* ══════════════════ 4. INSTALLATION TOKENS ══════════════════ */
 
 interface CachedToken {
   token: string;
@@ -134,6 +226,7 @@ interface CachedToken {
 }
 const tokenCache = new Map<string, CachedToken>();
 
+/** Exchange the App JWT for a 1-hour installation access token (cached). */
 export async function installationToken(db: PrismaClient, installationId: string): Promise<string> {
   const cached = tokenCache.get(installationId);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
@@ -146,12 +239,7 @@ export async function installationToken(db: PrismaClient, installationId: string
   try {
     res = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${jwt}`,
-        Accept: "application/vnd.github+json",
-        "User-Agent": "NexoraEdge-Deploy",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
+      headers: { Authorization: `Bearer ${jwt}`, Accept: GH_JSON, "User-Agent": USER_AGENT, "X-GitHub-Api-Version": "2022-11-28" },
       signal: AbortSignal.timeout(15000),
     });
   } catch {
@@ -167,7 +255,7 @@ export async function installationToken(db: PrismaClient, installationId: string
   return data.token;
 }
 
-/** Resolve the installation token for a Nexora user (or null when not installed/configured). */
+/** Resolve the installation token for a Nexora user (or null when not installed). */
 export async function getAppInstallationTokenForUser(db: PrismaClient, userId: string): Promise<string | null> {
   try {
     const installation = await db.githubInstallation.findUnique({ where: { userId }, select: { installationId: true } });
@@ -180,16 +268,61 @@ export async function getAppInstallationTokenForUser(db: PrismaClient, userId: s
   }
 }
 
-/* ---------- repo listing ---------- */
+/* ══════════════════ 5. INSTALLATION RECORDING (auto-bind) ══════════════════ */
+
+/** Installation details (account login) via the App JWT. */
+export async function getInstallationAccount(db: PrismaClient, installationId: string): Promise<string> {
+  const config = await getAppConfig(db);
+  if (!config) throw new GithubAppError("The GitHub App is not set up yet.");
+  const jwt = await appJwt(config);
+  const res = await fetch(`https://api.github.com/app/installations/${installationId}`, {
+    headers: { Authorization: `Bearer ${jwt}`, Accept: GH_JSON, "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new GithubAppError(`Could not read the installation details (HTTP ${res.status}).`);
+  const data = (await res.json()) as { account?: { login?: string } };
+  return data.account?.login ?? "unknown";
+}
+
+/**
+ * Auto-bind: find an installation of our App whose account matches the
+ * GitHub login the user connected (GithubToken.ghUser) and record it. Covers
+ * installs and repo-access changes made on GitHub without a state-bound
+ * redirect (the Configure page does not redirect back to us).
+ */
+export async function findAndRecordInstallationForUser(db: PrismaClient, userId: string): Promise<boolean> {
+  try {
+    const config = await getAppConfig(db);
+    if (!config) return false;
+    const tokenRow = await db.githubToken.findUnique({ where: { userId }, select: { ghUser: true } });
+    if (!tokenRow?.ghUser) return false;
+
+    const jwt = await appJwt(config);
+    const res = await fetch("https://api.github.com/app/installations?per_page=100", {
+      headers: { Authorization: `Bearer ${jwt}`, Accept: GH_JSON, "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as Array<{ id: number; account?: { login?: string } }>;
+    const match = (data ?? []).find((i) => (i.account?.login ?? "").toLowerCase() === tokenRow.ghUser.toLowerCase());
+    if (!match) return false;
+
+    await db.githubInstallation.upsert({
+      where: { userId },
+      create: { userId, installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
+      update: { installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ══════════════════ 6. REPOS (from the installation) ══════════════════ */
 
 export async function listInstallationRepos(installationToken: string): Promise<GhRepo[]> {
   const res = await fetch("https://api.github.com/installation/repositories?per_page=100&sort=pushed", {
-    headers: {
-      Authorization: `Bearer ${installationToken}`,
-      Accept: "application/vnd.github+json",
-      "User-Agent": "NexoraEdge-Deploy",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
+    headers: { Authorization: `Bearer ${installationToken}`, Accept: GH_JSON, "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new GithubAppError(`GitHub refused the repository list (HTTP ${res.status}).`);
@@ -219,157 +352,7 @@ export async function listInstallationRepos(installationToken: string): Promise<
   }));
 }
 
-/** Installation details (account login) via the App JWT. */
-export async function getInstallationAccount(db: PrismaClient, installationId: string): Promise<string> {
-  const config = await getAppConfig(db);
-  if (!config) throw new GithubAppError("The GitHub App is not set up yet.");
-  const jwt = await appJwt(config);
-  const res = await fetch(`https://api.github.com/app/installations/${installationId}`, {
-    headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw new GithubAppError(`Could not read the installation details (HTTP ${res.status}).`);
-  const data = (await res.json()) as { account?: { login?: string } };
-  return data.account?.login ?? "unknown";
-}
-
-/**
- * Auto-bind: find an installation of our App whose account matches the
- * GitHub login the user connected (GithubToken.ghUser) and record it.
- * Covers the case where the user (re)installed or changed repo access on
- * GitHub without a state-bound redirect (e.g. the Configure page).
- */
-export async function findAndRecordInstallationForUser(db: PrismaClient, userId: string): Promise<boolean> {
-  try {
-    const config = await getAppConfig(db);
-    if (!config) return false;
-    const tokenRow = await db.githubToken.findUnique({ where: { userId }, select: { ghUser: true } });
-    if (!tokenRow?.ghUser) return false;
-
-    const jwt = await appJwt(config);
-    const res = await fetch("https://api.github.com/app/installations?per_page=100", {
-      headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as Array<{ id: number; account?: { login?: string } }>;
-    const match = (data ?? []).find(
-      (i) => (i.account?.login ?? "").toLowerCase() === tokenRow.ghUser.toLowerCase()
-    );
-    if (!match) return false;
-
-    await db.githubInstallation.upsert({
-      where: { userId },
-      create: { userId, installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
-      update: { installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/* ---------- manifest flow (automatic app creation) ---------- */
-
-export function buildManifest(userId: string, origin: string): Record<string, unknown> {
-  const callback = `${origin}/api/github/app/callback`;
-  return {
-    // GitHub App names are globally unique — a short random suffix avoids
-    // collisions with other accounts' apps. The user can still edit the name
-    // on the creation page.
-    name: `NexoraEdge-${Math.random().toString(36).slice(2, 6)}`,
-    url: origin,
-    hook_attributes: { url: callback, active: false },
-    redirect_url: `${callback}?uid=${encodeURIComponent(userId)}`,
-    callback_urls: [callback],
-    // Post-install redirect MUST come through the callback so the
-    // installation is recorded (a setup redirect straight to the dashboard
-    // would never create the GithubInstallation row).
-    setup_url: callback,
-    public: false,
-    // Contents write (implies read): workflow install + dispatch;
-    // Actions write: run builds; Packages read: pull GHCR images.
-    // Manifest permission values are "read" | "write" — not "read&write".
-    default_permissions: {
-      contents: "write",
-      actions: "write",
-      packages: "read",
-    },
-    default_events: [],
-  };
-}
-
-/**
- * The manifest-flow handoff page: GitHub requires the manifest as a POSTed
- * form field (name `manifest`) to `https://github.com/settings/apps/new`,
- * with an optional CSRF `state` in the action URL. We render an
- * auto-submitting form (Probot pattern) so the user just lands on the
- * pre-filled creation page.
- */
-export function installFormHtml(manifest: Record<string, unknown>, state: string): string {
-  const escape = (value: string) =>
-    value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const manifestJson = escape(JSON.stringify(manifest));
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Creating the NexoraEdge GitHub App…</title></head>` +
-    `<body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">` +
-    `<div style="text-align:center"><h1 style="font-weight:500">Creating the NexoraEdge GitHub App…</h1>` +
-    `<p style="color:#9fb0d0">Redirecting to GitHub — click Continue below if nothing happens.</p>` +
-    `<form action="https://github.com/settings/apps/new?state=${encodeURIComponent(state)}" method="post" id="manifest-form">` +
-    `<input type="hidden" name="manifest" value="${manifestJson}">` +
-    `<noscript><button type="submit" style="padding:10px 20px;background:#8b5cf6;color:#fff;border:0;border-radius:8px;font-size:15px">Continue to GitHub</button></noscript>` +
-    `</form></div>` +
-    `<script>document.getElementById("manifest-form").submit();</script></body></html>`;
-}
-
-/** Exchange the manifest-flow code for the app credentials and store them. */
-export async function convertManifestCode(db: PrismaClient, code: string, createdBy?: string): Promise<{ slug: string }> {
-  let res: Response;
-  try {
-    res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
-      method: "POST",
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
-      signal: AbortSignal.timeout(20000),
-    });
-  } catch {
-    throw new GithubAppError("Could not reach api.github.com to create the app — try again.");
-  }
-  if (!res.ok) throw new GithubAppError(`GitHub refused the app creation (HTTP ${res.status}) — the code may be expired; click Install again.`);
-  const app = (await res.json()) as {
-    id: number;
-    slug: string;
-    pem: string;
-    client_id?: string;
-    client_secret?: string;
-    webhook_secret?: string;
-  };
-  if (!app.id || !app.slug || !app.pem) throw new GithubAppError("GitHub returned incomplete app credentials — recreate the app.");
-
-  const existing = await db.githubAppConfig.findFirst();
-  const data = {
-    appId: String(app.id),
-    slug: app.slug,
-    pem: app.pem,
-    clientId: app.client_id ?? null,
-    clientSecret: app.client_secret ?? null,
-    webhookSecret: app.webhook_secret ?? null,
-    createdBy: createdBy ?? null,
-  };
-  if (existing) {
-    await db.githubAppConfig.update({ where: { id: existing.id }, data });
-  } else {
-    await db.githubAppConfig.create({ data });
-  }
-  return { slug: app.slug };
-}
-
-/* ---------- install-flow state (HMAC-signed, 15 min) ---------- */
-
-
-function getAuthSecret(): string {
-  return getRuntimeEnv("AUTH_SECRET") ?? "nexora-local-development-secret";
-}
-
-const STATE_TTL_MS = 15 * 60 * 1000;
+/* ══════════════════ 7. INSTALL-FLOW STATE (HMAC, 15 min) ══════════════════ */
 
 function b64urlJsonRaw(value: string): string {
   return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -377,12 +360,11 @@ function b64urlJsonRaw(value: string): string {
 
 function b64urlDecodeRaw(value: string): string {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  return atob(padded);
+  return atob(normalized + "=".repeat((4 - (normalized.length % 4)) % 4));
 }
 
 async function hmac(payload: string): Promise<string> {
-  const secret = getAuthSecret();
+  const secret = getRuntimeEnv("AUTH_SECRET") ?? "nexora-local-development-secret";
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret) as unknown as ArrayBuffer,
@@ -393,7 +375,9 @@ async function hmac(payload: string): Promise<string> {
   return b64urlBytes(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload) as unknown as ArrayBuffer)));
 }
 
-/** Signed state linking a GitHub App install to a Nexora user (15 min). */
+const STATE_TTL_MS = 15 * 60 * 1000;
+
+/** Signed state binding a GitHub App install to a Nexora user (15 min). */
 export async function createInstallState(userId: string): Promise<string> {
   const payload = b64urlJsonRaw(JSON.stringify({ u: userId, e: Date.now() + STATE_TTL_MS, k: "app-install" }));
   return `${payload}.${await hmac(payload)}`;
