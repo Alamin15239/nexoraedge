@@ -635,6 +635,24 @@ export function SitesPanel() {
                   </Button>
                 )}
               </div>
+            ) : gh?.appConfigured ? (
+              <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 space-y-3">
+                <p className="text-sm font-medium text-cyan-300 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" /> GitHub App created{gh.appSlug ? ` (${gh.appSlug})` : ""} — one step left
+                </p>
+                <p className="text-xs text-cyan-200/80">
+                  Click <span className="font-medium">Install App</span> on the GitHub page that opens, pick your repositories, and this panel
+                  connects automatically.
+                </p>
+                <Button
+                  className="w-full bg-cyan-500 hover:bg-cyan-400 text-white border-0 font-semibold"
+                  // The owner's authenticated app-settings page — always exists, never 404s.
+                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                  onClick={() => { window.location.href = `https://github.com/settings/apps/${gh.appSlug ?? ""}`; }}
+                >
+                  <Github className="h-4 w-4 mr-2" /> Open the app on GitHub → Install App
+                </Button>
+              </div>
             ) : (
               <div className="space-y-3">
                 <Button

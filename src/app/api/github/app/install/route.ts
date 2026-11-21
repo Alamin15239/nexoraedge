@@ -20,11 +20,11 @@ export async function GET(req: NextRequest) {
 
   const config = await getAppConfig(db);
   if (config) {
-    const state = await createInstallState(sessionUser.id);
-    return NextResponse.redirect(
-      `https://github.com/apps/${config.slug}/installations/new?state=${encodeURIComponent(state)}`,
-      302
-    );
+    // App exists — send the owner to its AUTHENTICATED settings page
+    // (github.com/settings/apps/<slug>), which always exists for the owner
+    // and has the "Install App" button. Public /apps/<slug> pages can 404 —
+    // never send users there.
+    return NextResponse.redirect(`https://github.com/settings/apps/${config.slug}`, 302);
   }
 
   // First ever install: GitHub requires the manifest as a POSTed form field —
