@@ -1,6 +1,5 @@
 -- Base platform tables (User, AuthToken, Order, OrderItem, Invoice, InvoiceItem)
--- in SQLite dialect — created idempotently by the EC2 deploy script before the
--- first restart. The sites tables (Site, Deployment, …) are created by the
+-- in SQLite dialect — created idempotently before the first application start. The sites tables (Site, Deployment, …) are created by the
 -- app's runtime bootstrap (src/lib/sites-schema.ts).
 -- Safe to run repeatedly (CREATE TABLE IF NOT EXISTS).
 
