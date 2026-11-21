@@ -42,9 +42,11 @@ export interface GhRepo {
 
 /* ---------- configuration (from D1, created via manifest flow) ---------- */
 
-export async function getAppConfig(db: PrismaClient): Promise<GithubAppConfig | null> {
+export async function getAppConfig(
+  db: PrismaClient
+): Promise<(GithubAppConfig & { createdBy: string | null }) | null> {
   const row = await db.githubAppConfig.findFirst().catch(() => null);
-  return row ? { appId: row.appId, slug: row.slug, pem: row.pem } : null;
+  return row ? { appId: row.appId, slug: row.slug, pem: row.pem, createdBy: row.createdBy ?? null } : null;
 }
 
 export async function appConfigured(db: PrismaClient): Promise<boolean> {
