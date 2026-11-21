@@ -122,7 +122,7 @@ export function SitesPanel() {
 
   // Keep the URL in sync — every panel has its own address (#deploy, #monitor…).
   useEffect(() => {
-    history.replaceState(null, "", view === "list" ? "#" : `#${view}`);
+    history.replaceState(null, "", view === "list" ? "#sites" : `#${view}`);
   }, [view]);
   const [gh, setGh] = useState<GhState | null>(null);
 

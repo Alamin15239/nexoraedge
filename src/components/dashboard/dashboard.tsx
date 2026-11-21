@@ -55,6 +55,13 @@ export function Dashboard() {
   const [services, setServices] = useState<ServiceItem[] | null>(null);
   const [invoices, setInvoices] = useState<InvoiceItem[] | null>(null);
 
+  // Every dashboard page has its own URL address (#sites, #deploy, #invoices…).
+  // "#deploy" is preserved (the install redirect lands in the wizard itself).
+  useEffect(() => {
+    if (tab === "sites" && window.location.hash === "#deploy") return;
+    history.replaceState(null, "", tab === "overview" ? "#" : `#${tab}`);
+  }, [tab]);
+
   useEffect(() => {
     let alive = true;
     Promise.all([
