@@ -243,10 +243,11 @@ export function buildManifest(userId: string, origin: string): Record<string, un
     callback_urls: [callback],
     setup_url: `${origin}/`,
     public: false,
-    // Contents RW: workflow install + dispatch; Actions RW: run builds;
-    // Packages R: pull GHCR images for Fargate. Metadata is implicit.
+    // Contents write (implies read): workflow install + dispatch;
+    // Actions write: run builds; Packages read: pull GHCR images.
+    // Manifest permission values are "read" | "write" — not "read&write".
     default_permissions: {
-      contents: "read&write",
+      contents: "write",
       actions: "write",
       packages: "read",
     },

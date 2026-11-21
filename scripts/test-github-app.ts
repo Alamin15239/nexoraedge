@@ -122,7 +122,7 @@ await check("pre-fills name, permissions, callback + uid-bound redirect", () => 
   const json = JSON.stringify(manifest);
   if (manifest.name !== "NexoraEdge") throw new Error("name");
   if (!redirectUrl.includes("/api/github/app/callback?uid=user_abc")) throw new Error(redirectUrl);
-  if (!json.includes('"contents":"read&write"')) throw new Error("contents permission");
+  if (!json.includes('"contents":"write"')) throw new Error("contents permission");
   if (!json.includes('"actions":"write"')) throw new Error("actions permission");
   if (!json.includes('"packages":"read"')) throw new Error("packages permission");
   const hook = manifest.hook_attributes as { active: boolean };
