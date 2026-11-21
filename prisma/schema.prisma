@@ -198,3 +198,12 @@ model GithubToken {
   ghUser    String
   createdAt DateTime @default(now())
 }
+
+// GitHub App installation (Vercel-style flow): the user installs the
+// NexoraEdge GitHub App on their account/repos — no PAT required.
+model GithubInstallation {
+  userId         String   @id
+  installationId String   @unique
+  accountLogin   String
+  createdAt      DateTime @default(now())
+}

@@ -19,6 +19,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { AwsError, awsRegion, ecsCall, elbv2Call, ec2Call, ssmCall, xmlPick } from "@/lib/aws";
 import { getRuntimeEnv } from "@/lib/runtime-env";
+import { appSlug, getAppInstallationTokenForUser } from "@/lib/github-app";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 
 export const SITE_HEADER = "x-nexora-site";
@@ -105,23 +106,45 @@ async function currentImage(
  * GHCR docker auth for ECS repositoryCredentials: a String SSM parameter
  * /nexora/<siteId> holding {"username":…,"password":…}. Plaintext (not
  * SecureString) for v1 — reads require ssm:GetParameter on /nexora/* which
- * only the scoped control-plane user has.
+ * only the scoped control-plane user has. Prefers the GitHub App installation
+ * token (Packages: Read); falls back to the customer PAT (read:packages).
  */
 async function putGhcrAuthParameter(db: PrismaClient, siteId: string, userId: string, config: FargateConfig): Promise<string> {
-  const tokenRow = await db.githubToken.findUnique({ where: { userId }, select: { token: true, ghUser: true } });
-  if (!tokenRow?.token) {
-    throw new AwsError(
-      "No GitHub token on this account — a classic PAT with repo, workflow and read:packages scopes is needed to pull the image from GHCR."
-    );
+  let authJson: string;
+  try {
+    const appToken = await getAppInstallationTokenForUser(db, userId);
+    if (appToken) {
+      let slug = "nexoraedge";
+      try {
+        slug = appSlug();
+      } catch {
+        // slug unknown — GHCR accepts any non-empty username with a valid token
+      }
+      authJson = JSON.stringify({ username: slug, password: appToken });
+    } else {
+      authJson = await patAuthJson(db, userId);
+    }
+  } catch {
+    authJson = await patAuthJson(db, userId);
   }
   const name = `/nexora/${siteId}`;
   await ssmCall("PutParameter", {
     Name: name,
     Type: "String",
-    Value: JSON.stringify({ username: tokenRow.ghUser || "_json_token", password: tokenRow.token }),
+    Value: authJson,
     Overwrite: true,
   });
   return `arn:aws:ssm:${awsRegion()}:${accountId(config)}:parameter${name}`;
+}
+
+async function patAuthJson(db: PrismaClient, userId: string): Promise<string> {
+  const tokenRow = await db.githubToken.findUnique({ where: { userId }, select: { token: true, ghUser: true } });
+  if (!tokenRow?.token) {
+    throw new AwsError(
+      "No GitHub credentials on this account — install the NexoraEdge GitHub App, or connect a classic PAT with repo, workflow and read:packages scopes to pull the image from GHCR."
+    );
+  }
+  return JSON.stringify({ username: tokenRow.ghUser || "_json_token", password: tokenRow.token });
 }
 
 /* ---------- task definition ---------- */

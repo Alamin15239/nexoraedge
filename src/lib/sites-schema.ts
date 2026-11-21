@@ -92,6 +92,16 @@ async function run(db: PrismaClient) {
        CONSTRAINT "GithubToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
      )`
   );
+  await db.$executeRawUnsafe(
+    `CREATE TABLE IF NOT EXISTS "GithubInstallation" (
+       "userId" TEXT NOT NULL PRIMARY KEY,
+       "installationId" TEXT NOT NULL,
+       "accountLogin" TEXT NOT NULL,
+       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       CONSTRAINT "GithubInstallation_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+     )`
+  );
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubInstallation_installationId_key" ON "GithubInstallation"("installationId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_userId_idx" ON "Deployment"("userId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_siteId_idx" ON "Deployment"("siteId")`);
   await db.$executeRawUnsafe(

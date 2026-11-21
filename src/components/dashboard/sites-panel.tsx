@@ -103,6 +103,10 @@ function LogLineRow({ line }: { line: DeploymentLogLine }) {
 type View = "list" | "deploy" | "monitor" | "site";
 
 interface GhState {
+  appInstalled?: boolean;
+  appAccount?: string | null;
+  appConfigured?: boolean;
+  appSlug?: string | null;
   connected: boolean;
   ghUser: string | null;
   hasPrivateAccess: boolean;
@@ -292,6 +296,14 @@ export function SitesPanel() {
     setRepos(null);
     setSelectedRepo(null);
     toast.success("GitHub disconnected");
+  }
+
+  async function detachApp() {
+    await fetch("/api/github/app", { method: "DELETE" });
+    setGh((prev) => (prev ? { ...prev, appInstalled: false, appAccount: null } : prev));
+    setRepos(null);
+    setSelectedRepo(null);
+    toast.success("GitHub App connection removed");
   }
 
   /* ---------- deploy wizard ---------- */
@@ -630,19 +642,54 @@ export function SitesPanel() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">
-                      Connected{gh.ghUser ? ` as ${gh.ghUser}` : ""}
+                      {gh.appInstalled
+                        ? `Connected via GitHub App${gh.appAccount ? ` as ${gh.appAccount}` : ""}`
+                        : `Connected${gh.ghUser ? ` as ${gh.ghUser}` : ""}`}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {gh.hasPrivateAccess ? "Private + public repositories" : "Public repositories only — add a token below for private repos"}
+                      {gh.appInstalled
+                        ? "Installed repositories are available — manage access on GitHub"
+                        : gh.hasPrivateAccess
+                          ? "Private + public repositories"
+                          : "Public repositories only — add a token below for private repos"}
                     </p>
                   </div>
                 </div>
-                <Button variant="outline" size="sm" onClick={disconnect} className="border-white/15 hover:bg-destructive/10 hover:text-destructive">
-                  Disconnect
-                </Button>
+                {gh.appInstalled ? (
+                  <div className="flex items-center gap-2">
+                    {gh.appSlug && (
+                      <a
+                        href={`https://github.com/apps/${gh.appSlug}/installations`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+                      >
+                        Manage on GitHub
+                      </a>
+                    )}
+                    <Button variant="outline" size="sm" onClick={detachApp} className="border-white/15 hover:bg-destructive/10 hover:text-destructive">
+                      Remove
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={disconnect} className="border-white/15 hover:bg-destructive/10 hover:text-destructive">
+                    Disconnect
+                  </Button>
+                )}
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
+                {gh?.appConfigured && (
+                  <Button
+                    className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
+                    // Full-page navigation is required: /api/github/app/install 302s to github.com.
+                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                    onClick={() => { window.location.href = "/api/github/app/install"; }}
+                  >
+                    <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App — no token needed
+                  </Button>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm text-muted-foreground">GitHub username <span className="text-xs">(public repos)</span></label>
                   <div className="flex gap-2">
@@ -680,6 +727,7 @@ export function SitesPanel() {
                 <p className="sm:col-span-2 text-xs text-muted-foreground">
                   If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Use a classic token with <span className="font-medium">repo + workflow + read:packages</span> scopes: NexoraEdge builds framework projects in your repository via GitHub Actions and container apps are pulled from GHCR. Tokens are stored on your account, used only for your repositories, and never shown again after saving.
                 </p>
+                </div>
               </div>
             )}
           </CardContent>

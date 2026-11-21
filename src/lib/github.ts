@@ -6,6 +6,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
+import { getAppInstallationTokenForUser } from "@/lib/github-app";
 
 const GH_API = "https://api.github.com";
 
@@ -84,7 +85,20 @@ export async function ghRaw(url: string, token: string | null, ms = 25000): Prom
   return fetch(url, { headers: headers(token), signal: AbortSignal.timeout(ms), redirect: "follow" });
 }
 
+/**
+ * The single GitHub-token resolver: GitHub App installation token first
+ * (Vercel-style flow), saved PAT as fallback. Everything downstream — repo
+ * listing, branches, workflow install/dispatch, pipelines — flows through
+ * this, so the App integration upgrades every call site automatically.
+ */
 export async function getUserToken(db: PrismaClient, userId: string): Promise<string | null> {
+  try {
+    const appToken = await getAppInstallationTokenForUser(db, userId);
+    if (appToken) return appToken;
+  } catch {
+    // App configured but unhealthy (bad key, revoked install) — the saved
+    // PAT (if any) still works.
+  }
   const row = await db.githubToken.findUnique({ where: { userId } }).catch(() => null);
   return row?.token ?? null;
 }
