@@ -1,6 +1,6 @@
 /* Static-site hosting primitives shared by the deploy pipeline:
    repo URL parsing, gzip+tar unpacking (Web APIs only), path rules and
-   content types. Assets are stored in D1 and served under /s/{subdomain}.
+   content types. Assets are stored in the application database and served under /s/{subdomain}.
 
    Limits (v1): 400 files, 100 KB per file, 6 MB per site. Bigger files are
    skipped and reported as warnings. */
@@ -18,8 +18,6 @@ export function toSiteItem(site: {
   fileCount: number;
   totalSize: number;
   status: string;
-  runtime?: string | null;
-  runtimeState?: string | null;
   lastError: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -32,21 +30,7 @@ export function toSiteItem(site: {
     branch: site.branch,
     fileCount: site.fileCount,
     totalSize: site.totalSize,
-    status:
-      site.status === "FAILED"
-        ? "FAILED"
-        : site.status === "BUILDING"
-          ? "BUILDING"
-          : site.status === "IMAGE_READY"
-            ? "IMAGE_READY"
-            : site.status === "LIVE"
-              ? "LIVE"
-              : "ACTIVE",
-    runtime: site.runtime === "CONTAINER" ? "CONTAINER" : "STATIC",
-    runtimeState:
-      site.runtimeState === "STOPPED" || site.runtimeState === "STARTING" || site.runtimeState === "RUNNING"
-        ? site.runtimeState
-        : null,
+    status: site.status === "FAILED" ? "FAILED" : site.status === "BUILDING" ? "BUILDING" : "ACTIVE",
     lastError: site.lastError,
     warnings: [],
     url: `/s/${site.subdomain}`,
