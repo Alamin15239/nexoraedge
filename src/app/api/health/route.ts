@@ -5,7 +5,7 @@ import { getRuntimeEnv } from "@/lib/runtime-env";
 export const dynamic = "force-dynamic";
 
 // Bump on every deploy: lets us verify which build is actually live.
-const BUILD_MARKER = "2026-11-21T16:40Z-aws-ec2-migration";
+const BUILD_MARKER = "2026-11-22-platform-cleanup";
 
 /** Presence check only — never exposes the value. */
 function envVisible(name: string): boolean {
@@ -28,11 +28,6 @@ export async function GET() {
     AUTH_SECRET: envVisible("AUTH_SECRET"),
     RESEND_API_KEY: envVisible("RESEND_API_KEY"),
     RESEND_FROM_EMAIL: envVisible("RESEND_FROM_EMAIL"),
-    AWS_ACCESS_KEY_ID: envVisible("AWS_ACCESS_KEY_ID"),
-    AWS_SECRET_ACCESS_KEY: envVisible("AWS_SECRET_ACCESS_KEY"),
-    AWS_REGION: envVisible("AWS_REGION"),
-    NEXORA_ECS_CLUSTER: envVisible("NEXORA_ECS_CLUSTER"),
-    NEXORA_AWS_GATEWAY: envVisible("NEXORA_AWS_GATEWAY"),
   };
 
   const ok = database === "connected" && env.AUTH_SECRET;
