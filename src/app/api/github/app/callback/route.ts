@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   // install page (bound to the user that started the flow via ?uid=).
   if (code) {
     try {
-      const { slug } = await convertManifestCode(db, code);
+      const { slug } = await convertManifestCode(db, code, uid ?? undefined);
       const installState = await createInstallState(uid ?? "");
       return NextResponse.redirect(
         `https://github.com/apps/${slug}/installations/new?state=${encodeURIComponent(installState)}`,
@@ -52,13 +52,7 @@ export async function GET(req: NextRequest) {
     return errorPage("GitHub did not send an installation id — was the app installed correctly?");
   }
 
-  const userId = await verifyInstallState(state);
-  if (!userId) {
-    // Setup redirects can arrive with an expired state (e.g. the user changed
-    // repos later). The app is installed — just not freshly bound. Send them
-    // to the dashboard; clicking Install again re-binds with a fresh state.
-    return NextResponse.redirect(new URL("/", req.url), 302);
-  }
+  const userId = (await verifyInstallState(state)) ?? (await configCreatorId(db));
 
   try {
     const accountLogin = await getInstallationAccount(db, installationId);
@@ -73,4 +67,10 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.redirect(new URL("/", req.url), 302);
+}
+
+/** The user that created the app via the manifest flow — binds stateless setup redirects. */
+async function configCreatorId(db: ReturnType<typeof getDb>): Promise<string | null> {
+  const config = await db.githubAppConfig.findFirst({ select: { createdBy: true } }).catch(() => null);
+  return config?.createdBy ?? null;
 }

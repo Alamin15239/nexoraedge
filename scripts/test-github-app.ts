@@ -141,10 +141,11 @@ await check("handoff form POSTs the manifest to GitHub with the CSRF state", () 
 /* ---------- 3. conversion ---------- */
 console.log("3. convertManifestCode()");
 await check("exchanges the code and stores credentials in D1", async () => {
-  const { slug } = await convertManifestCode(db, "good-code");
+  const { slug } = await convertManifestCode(db, "good-code", "user_abc");
   if (slug !== APP.slug) throw new Error(slug);
   const config = await getAppConfig(db);
   if (!config || config.appId !== APP.id) throw new Error("config not stored");
+  if (config.createdBy !== "user_abc") throw new Error(`createdBy: ${config.createdBy}`);
   if (!config.pem.includes("BEGIN RSA PRIVATE KEY")) throw new Error("pem missing");
   if (!(await appConfigured(db))) throw new Error("appConfigured still false");
 });

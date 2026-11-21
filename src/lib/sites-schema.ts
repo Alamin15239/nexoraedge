@@ -111,6 +111,7 @@ async function run(db: PrismaClient) {
        "clientId" TEXT,
        "clientSecret" TEXT,
        "webhookSecret" TEXT,
+       "createdBy" TEXT,
        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
      )`
   );

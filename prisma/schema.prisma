@@ -210,7 +210,8 @@ model GithubInstallation {
 
 // The platform's GitHub App credentials — created AUTOMATICALLY via GitHub's
 // manifest flow (first "Install" click creates the app and POSTs the
-// credentials back). Singleton row.
+// credentials back). Singleton row. createdBy = the user that ran the
+// manifest flow, used to bind stateless setup redirects.
 model GithubAppConfig {
   id            String   @id @default(cuid())
   appId         String   @unique
@@ -219,5 +220,6 @@ model GithubAppConfig {
   clientId      String?
   clientSecret  String?
   webhookSecret String?
+  createdBy     String?
   createdAt     DateTime @default(now())
 }

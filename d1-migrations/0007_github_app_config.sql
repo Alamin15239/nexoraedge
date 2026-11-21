@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS "GithubAppConfig" (
   "clientId" TEXT,
   "clientSecret" TEXT,
   "webhookSecret" TEXT,
+  "createdBy" TEXT,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "GithubAppConfig_appId_key" ON "GithubAppConfig"("appId");

@@ -281,7 +281,7 @@ export function installFormHtml(manifest: Record<string, unknown>, state: string
 }
 
 /** Exchange the manifest-flow code for the app credentials and store them. */
-export async function convertManifestCode(db: PrismaClient, code: string): Promise<{ slug: string }> {
+export async function convertManifestCode(db: PrismaClient, code: string, createdBy?: string): Promise<{ slug: string }> {
   let res: Response;
   try {
     res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
@@ -311,6 +311,7 @@ export async function convertManifestCode(db: PrismaClient, code: string): Promi
     clientId: app.client_id ?? null,
     clientSecret: app.client_secret ?? null,
     webhookSecret: app.webhook_secret ?? null,
+    createdBy: createdBy ?? null,
   };
   if (existing) {
     await db.githubAppConfig.update({ where: { id: existing.id }, data });
