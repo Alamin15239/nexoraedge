@@ -134,7 +134,7 @@ await check("handoff form POSTs the manifest to GitHub with the CSRF state", () 
   const html = installFormHtml(manifest, state);
   if (!html.includes('action="https://github.com/settings/apps/new?state=csrf-state-token"')) throw new Error("action/state missing");
   if (!html.includes('name="manifest"')) throw new Error("manifest field missing");
-  if (!html.includes("read&amp;write")) throw new Error("manifest JSON not HTML-escaped");
+  if (!html.includes("&quot;contents&quot;:&quot;write&quot;")) throw new Error("manifest JSON not embedded correctly");
   if (!html.includes('id="manifest-form"') || !html.includes(".submit()")) throw new Error("auto-submit missing");
 });
 
