@@ -117,6 +117,7 @@ async function run(db: PrismaClient) {
   );
   await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubAppConfig_appId_key" ON "GithubAppConfig"("appId")`);
   await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubAppConfig_slug_key" ON "GithubAppConfig"("slug")`);
+  await addColumnIfMissing(db, `ALTER TABLE "GithubAppConfig" ADD COLUMN "createdBy" TEXT`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_userId_idx" ON "Deployment"("userId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_siteId_idx" ON "Deployment"("siteId")`);
   await db.$executeRawUnsafe(
