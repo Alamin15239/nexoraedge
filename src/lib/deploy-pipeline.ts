@@ -1,8 +1,8 @@
 /* NexoraEdge deployment pipeline — Vercel-style staged builds with a live,
-   streaming log persisted in D1.
+   streaming log persisted in the application database.
 
    Status flow: QUEUED → BUILDING → DEPLOYING → SUCCESS | FAILED | CANCELED
-   The pipeline runs inside ctx.waitUntil() after the API response returns;
+   The pipeline is started by the deployment service after the API response returns;
    clients poll GET /api/deployments/[id] (cursor by log id) to stream logs.
 
    Source is pulled two ways:
@@ -35,7 +35,6 @@ import {
   planBuildForFramework,
   startRemoteBuild,
 } from "@/lib/remote-build";
-import { startOciBuild } from "@/lib/oci-build";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -314,7 +313,7 @@ async function publish(ctx: Ctx, files: Files): Promise<void> {
     data: Buffer.from(file.data).toString("base64"),
   }));
 
-  await log(ctx, "step", "Publishing to NexoraEdge edge storage…", 150);
+  await log(ctx, "step", "Publishing to NexoraEdge site storage…", 150);
   await db.siteFile.deleteMany({ where: { siteId: opts.siteId } });
 
   let done = 0;
@@ -386,39 +385,6 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
     const hasIndex = ["index.html", "404.html"].some((f) => files.has(f));
     if (!hasIndex) {
       const prefix = detectRootPrefix([...files.keys()]);
-
-      // Full-stack repos that ship a Dockerfile deploy as container images:
-      // the OCI workflow builds + pushes the image to GHCR, then reports the
-      // digest back with an OIDC-signed callback. The image is recorded in
-      // this phase — serving it needs a container runtime (later feature).
-      const dockerfile = ["Dockerfile", "dockerfile", "docker/Dockerfile", "docker/dockerfile"].find((f) =>
-        files.has(f)
-      );
-      if (dockerfile) {
-        if (!opts.token) {
-          throw new SiteError(
-            "Dockerfile detected — NexoraEdge builds container images remotely on GitHub Actions. Connect a GitHub token (classic, scopes: repo + workflow) in the Git panel and redeploy."
-          );
-        }
-        await log(ctx, "info", `Dockerfile detected at ${dockerfile} — deploying as a container image (OCI build)`, 250);
-        const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
-        const envVars: Record<string, string> = {};
-        for (const row of envRows) envVars[row.key] = row.value;
-        await startOciBuild(
-          { db: ctx.db, deploymentId: ctx.opts.deploymentId },
-          {
-            deploymentId: ctx.opts.deploymentId,
-            owner: opts.owner,
-            repo: opts.repo,
-            branch: opts.branch,
-            commitSha: commit.sha,
-            token: opts.token,
-            envVars,
-          }
-        );
-        // The build runs remotely now; the OIDC callback finalizes it.
-        return;
-      }
 
       if (framework?.buildRequired) {
         // Static-capable repos are built remotely on GitHub Actions; repos with
