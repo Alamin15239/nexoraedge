@@ -113,7 +113,17 @@ interface GhState {
 }
 
 export function SitesPanel() {
-  const [view, setView] = useState<View>("list");
+  const [view, setView] = useState<View>(() => {
+    // Deep-link: /#deploy opens the deploy wizard directly (GitHub install
+    // redirects land here). Other hashes are handled by the dashboard shell.
+    const hash = typeof window !== "undefined" ? window.location.hash.slice(1) : "";
+    return hash === "deploy" ? "deploy" : "list";
+  });
+
+  // Keep the URL in sync — every panel has its own address (#deploy, #monitor…).
+  useEffect(() => {
+    history.replaceState(null, "", view === "list" ? "#" : `#${view}`);
+  }, [view]);
   const [gh, setGh] = useState<GhState | null>(null);
 
   // deployments list
@@ -263,6 +273,12 @@ export function SitesPanel() {
     setSelectedRepo(null);
     toast.success("GitHub App connection removed");
   }
+
+  // Repos auto-load whenever the connection is established (GitHub App
+  // install redirects land here with gh already connected).
+  useEffect(() => {
+    if (gh?.connected && repos === null && !reposError) void loadRepos();
+  }, [gh?.connected, repos, reposError]);
 
   /* ---------- deploy wizard ---------- */
 
@@ -657,8 +673,6 @@ export function SitesPanel() {
               <div className="space-y-3">
                 <Button
                   className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
-                  // Full-page navigation is required: /api/github/app/install 302s to github.com.
-                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                   onClick={() => { window.location.href = "/api/github/app/install"; }}
                 >
                   <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App

@@ -46,7 +46,12 @@ function statusBadge(status: string) {
 
 export function Dashboard() {
   const { user, setView, scrollTo, setUser } = useApp();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(() => {
+    // Deep-link: /#deploy (GitHub App install redirects here) opens the
+    // deployment wizard directly instead of the overview.
+    if (typeof window !== "undefined" && window.location.hash === "#deploy") return "sites";
+    return "overview";
+  });
   const [services, setServices] = useState<ServiceItem[] | null>(null);
   const [invoices, setInvoices] = useState<InvoiceItem[] | null>(null);
 
