@@ -1,6 +1,5 @@
 /* Deployment orchestration: validates the request, creates the Site/Deployment
-   rows, and starts the pipeline inside the Cloudflare request's waitUntil()
-   so it keeps running after the HTTP response returns. */
+   rows, and starts the deployment pipeline after the request is accepted. */
 
 import type { PrismaClient } from "@prisma/client";
 import { SiteError, slugifySubdomain, isValidSubdomain, subdomainProblem } from "@/lib/sites";
@@ -8,7 +7,7 @@ import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
 
 export const ACTIVE_STATUSES = new Set(["QUEUED", "BUILDING", "DEPLOYING"]);
-export const TERMINAL_STATUSES = new Set(["SUCCESS", "IMAGE_READY", "FAILED", "CANCELED"]);
+export const TERMINAL_STATUSES = new Set(["SUCCESS", "FAILED", "CANCELED"]);
 
 export interface CreateDeploymentInput {
   userId: string;
@@ -37,8 +36,6 @@ export function toDeploymentItem(
     commitMessage: string | null;
     status: string;
     error: string | null;
-    imageRef: string | null;
-    imageDigest: string | null;
     fileCount: number;
     totalSize: number;
     warnings: string;
@@ -60,8 +57,6 @@ export function toDeploymentItem(
     commitMessage: d.commitMessage,
     status: d.status as import("@/lib/types").DeploymentStatusValue,
     error: d.error,
-    imageRef: d.imageRef,
-    imageDigest: d.imageDigest,
     fileCount: d.fileCount,
     totalSize: d.totalSize,
     warnings: d.warnings ? d.warnings.split("\n").filter(Boolean) : [],
@@ -70,7 +65,7 @@ export function toDeploymentItem(
     finishedAt: d.finishedAt?.toISOString() ?? null,
     siteSubdomain: sub,
     siteName: d.site?.name ?? null,
-    url: sub && (d.status === "SUCCESS" || d.status === "LIVE") ? `/s/${sub}` : null,
+    url: sub && d.status === "SUCCESS" ? `/s/${sub}` : null,
   };
 }
 
