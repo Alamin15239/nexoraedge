@@ -233,6 +233,42 @@ export async function getInstallationAccount(db: PrismaClient, installationId: s
   return data.account?.login ?? "unknown";
 }
 
+/**
+ * Auto-bind: find an installation of our App whose account matches the
+ * GitHub login the user connected (GithubToken.ghUser) and record it.
+ * Covers the case where the user (re)installed or changed repo access on
+ * GitHub without a state-bound redirect (e.g. the Configure page).
+ */
+export async function findAndRecordInstallationForUser(db: PrismaClient, userId: string): Promise<boolean> {
+  try {
+    const config = await getAppConfig(db);
+    if (!config) return false;
+    const tokenRow = await db.githubToken.findUnique({ where: { userId }, select: { ghUser: true } });
+    if (!tokenRow?.ghUser) return false;
+
+    const jwt = await appJwt(config);
+    const res = await fetch("https://api.github.com/app/installations?per_page=100", {
+      headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as Array<{ id: number; account?: { login?: string } }>;
+    const match = (data ?? []).find(
+      (i) => (i.account?.login ?? "").toLowerCase() === tokenRow.ghUser.toLowerCase()
+    );
+    if (!match) return false;
+
+    await db.githubInstallation.upsert({
+      where: { userId },
+      create: { userId, installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
+      update: { installationId: String(match.id), accountLogin: match.account?.login ?? tokenRow.ghUser },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /* ---------- manifest flow (automatic app creation) ---------- */
 
 export function buildManifest(userId: string, origin: string): Record<string, unknown> {

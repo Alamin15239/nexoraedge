@@ -10,7 +10,7 @@
    8. listInstallationRepos mapping */
 import { existsSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
-import { appConfigured, appJwt, buildManifest, convertManifestCode, createInstallState, verifyInstallState, installationToken, listInstallationRepos, getAppConfig, installFormHtml } from "@/lib/github-app";
+import { appConfigured, appJwt, buildManifest, convertManifestCode, createInstallState, verifyInstallState, installationToken, listInstallationRepos, getAppConfig, installFormHtml, findAndRecordInstallationForUser } from "@/lib/github-app";
 import { getUserToken } from "@/lib/github";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { PrismaClient } from "@prisma/client";
@@ -64,6 +64,12 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
     return new Response(
       JSON.stringify({ token: "ghs_testtoken", expires_at: new Date(Date.now() + 3600_000).toISOString() }),
       { status: 201, headers: { "content-type": "application/json" } }
+    );
+  }
+  if (url.includes("/app/installations?") || url === "https://api.github.com/app/installations") {
+    return new Response(
+      JSON.stringify([{ id: 777, account: { login: "Alamin15239" } }]),
+      { status: 200, headers: { "content-type": "application/json" } }
     );
   }
   if (url.includes("/installation/repositories")) {
@@ -224,6 +230,24 @@ await check("maps GitHub repo JSON to the picker shape", async () => {
   const r = repos[0];
   if (r.fullName !== "Alamin15239/Fleet-Manager-System") throw new Error(r.fullName);
   if (!r.isPrivate || r.defaultBranch !== "main" || r.stars !== 3) throw new Error("fields wrong");
+});
+
+/* ---------- 9. auto-bind on status load ---------- */
+console.log("9. findAndRecordInstallationForUser()");
+await check("binds an installation whose account matches the connected GitHub login", async () => {
+  const ok = await findAndRecordInstallationForUser(db, user.id);
+  if (!ok) throw new Error("not bound");
+  const row = await db.githubInstallation.findUnique({ where: { userId: user.id } });
+  if (!row || row.installationId !== "777") throw new Error(`row: ${row?.installationId}`);
+});
+await check("no match → no binding, no error", async () => {
+  await db.githubInstallation.deleteMany({ where: { userId: user.id } });
+  await db.githubToken.update({ where: { userId: user.id }, data: { ghUser: "someone-else" } });
+  const ok = await findAndRecordInstallationForUser(db, user.id);
+  if (ok) throw new Error("bound with a non-matching account");
+  const row = await db.githubInstallation.findUnique({ where: { userId: user.id } });
+  if (row) throw new Error("row should not exist");
+  await db.githubToken.update({ where: { userId: user.id }, data: { ghUser: "alamin15239" } });
 });
 
 await db.$disconnect();
