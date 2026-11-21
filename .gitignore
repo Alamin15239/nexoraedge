@@ -71,6 +71,8 @@ db/*
 /tests
 /prompt
 
-# SSH deploy key (never commit private keys)
+# SSH deploy keys (never commit private keys)
+/deploy-keys/id_*
+*.key
 .dev.vars
 tool-results/
