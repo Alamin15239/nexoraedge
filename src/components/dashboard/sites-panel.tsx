@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   GitBranch, Globe2, Loader2, RefreshCw, Trash2, ExternalLink, Plus,
-  Rocket, CheckCircle2, XCircle, X, Search, Github, Link2, Terminal, Settings2,
+  Rocket, CheckCircle2, XCircle, X, Search, Github, Terminal, Settings2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,8 +122,6 @@ export function SitesPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // deploy wizard
-  const [token, setToken] = useState("");
-  const [connecting, setConnecting] = useState(false);
   const [repos, setRepos] = useState<GithubRepoItem[] | null>(null);
   const [reposError, setReposError] = useState<string | null>(null);
   const [repoSearch, setRepoSearch] = useState("");
@@ -249,39 +247,6 @@ export function SitesPanel() {
     }
   }
 
-  /** Fallback only: PAT connect. The primary path is the GitHub App install. */
-  async function connect() {
-    if (!token.trim()) return;
-    setConnecting(true);
-    try {
-      const res = await fetch("/api/github/connect", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error ?? "Could not connect GitHub");
-        return;
-      }
-      setGh((prev) => ({
-        connected: true,
-        ghUser: data.ghUser,
-        hasPrivateAccess: Boolean(data.hasPrivateAccess),
-        appInstalled: prev?.appInstalled,
-        appAccount: prev?.appAccount,
-        appConfigured: prev?.appConfigured,
-        appSlug: prev?.appSlug,
-      }));
-      toast.success(`Connected to GitHub as ${data.ghUser}`);
-      setToken("");
-      await loadRepos();
-    } catch {
-      toast.error("Network error — please try again");
-    } finally {
-      setConnecting(false);
-    }
-  }
 
   async function disconnect() {
     await fetch("/api/github/connect", { method: "DELETE" });
@@ -672,49 +637,18 @@ export function SitesPanel() {
               </div>
             ) : (
               <div className="space-y-3">
-                {gh?.appConfigured ? (
-                  <>
-                    <Button
-                      className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
-                      // Full-page navigation is required: /api/github/app/install 302s to github.com.
-                      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                      onClick={() => { window.location.href = "/api/github/app/install"; }}
-                    >
-                      <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
-                      One click: GitHub opens, you pick which repositories NexoraEdge may use, and they appear here automatically — no tokens, no scopes, no username.
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-xs text-amber-300/80">
-                    The GitHub App is not configured on this platform yet — connect with a personal access token below.
-                  </p>
-                )}
-                {!gh?.appConfigured && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="text-sm text-muted-foreground">Personal access token <span className="text-xs">(fallback · ghp_…)</span></label>
-                      <div className="flex gap-2">
-                        <Input
-                          value={token}
-                          onChange={(e) => setToken(e.target.value)}
-                          type="password"
-                          placeholder="ghp_… (repo + workflow + read:packages)"
-                          className="bg-background/60 border-white/10"
-                          aria-label="GitHub personal access token"
-                          onKeyDown={(e) => { if (e.key === "Enter" && token.trim()) connect(); }}
-                        />
-                        <Button onClick={() => connect()} disabled={connecting || !token.trim()} variant="outline" className="border-white/15 hover:bg-white/5 shrink-0">
-                          {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
-                        </Button>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Fallback only: use a classic token with <span className="font-medium">repo + workflow + read:packages</span> scopes. Tokens are stored on your account and never shown again.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                <Button
+                  className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
+                  // Full-page navigation is required: /api/github/app/install 302s to github.com.
+                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                  onClick={() => { window.location.href = "/api/github/app/install"; }}
+                >
+                  <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  One click: GitHub opens — the NexoraEdge app is created for you automatically if it doesn't exist yet — you pick which
+                  repositories NexoraEdge may use, and they appear here. No tokens, no scopes, no username.
+                </p>
               </div>
             )}
           </CardContent>
