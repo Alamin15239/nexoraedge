@@ -6,7 +6,6 @@ import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
 import { parseRepoInput, SiteError } from "@/lib/sites";
 import { GhError, getUserToken } from "@/lib/github";
 import { advanceRemoteBuild } from "@/lib/remote-build";
-import { advanceOciBuild } from "@/lib/oci-build";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +31,6 @@ export async function GET() {
     const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
     for (const row of building) {
       void advanceRemoteBuild(db, row.id, ghToken).catch(() => undefined);
-      void advanceOciBuild(db, row.id, ghToken).catch(() => undefined);
     }
   }
 
