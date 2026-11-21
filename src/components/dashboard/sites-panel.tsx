@@ -875,7 +875,7 @@ export function SitesPanel() {
                           <span className="text-xs text-muted-foreground">
                             {s.status === "BUILDING"
                               ? "Deploying…"
-: s.lastError ?? "Not live"}
+                              : s.lastError ?? "Not live"}
                           </span>
                         )}
                       </div>
@@ -887,7 +887,7 @@ export function SitesPanel() {
                       {s.status === "BUILDING" && (
                         <Badge variant="outline" className="bg-amber-400/10 text-amber-300 border-amber-400/25">Building</Badge>
                       )}
-                                                                                                                                    {s.status === "FAILED" && (
+                      {s.status === "FAILED" && (
                         <Badge variant="outline" className="bg-rose-400/10 text-rose-300 border-rose-400/25">Failed</Badge>
                       )}
                       <Button
@@ -910,7 +910,7 @@ export function SitesPanel() {
                         <RefreshCw className={cn("h-3.5 w-3.5 mr-1", busyId === s.id && "animate-spin")} />
                         Redeploy
                       </Button>
-                                                                  <Button
+                      <Button
                         size="sm"
                         variant="outline"
                         className={cn("h-8 px-2.5 border-white/15 hover:bg-destructive/10 hover:text-destructive")}
