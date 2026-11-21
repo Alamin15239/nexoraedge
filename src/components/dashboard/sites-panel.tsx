@@ -63,7 +63,6 @@ function StatusChip({ status, big }: { status: DeploymentStatusValue; big?: bool
     BUILDING: { label: "Building", className: "bg-amber-400/10 text-amber-300 border-amber-400/30", pulse: true },
     DEPLOYING: { label: "Deploying", className: "bg-cyan-400/10 text-cyan-300 border-cyan-400/30", pulse: true },
     SUCCESS: { label: "Ready", className: "bg-emerald-400/10 text-emerald-300 border-emerald-400/30" },
-    LIVE: { label: "Live", className: "bg-emerald-400/10 text-emerald-300 border-emerald-400/30" },
     FAILED: { label: "Failed", className: "bg-rose-400/10 text-rose-300 border-rose-400/30" },
     CANCELED: { label: "Canceled", className: "bg-white/5 text-slate-400 border-white/10" },
   };
@@ -911,19 +910,7 @@ export function SitesPanel() {
                         <RefreshCw className={cn("h-3.5 w-3.5 mr-1", busyId === s.id && "animate-spin")} />
                         Redeploy
                       </Button>
-                      {s.runtime === "CONTAINER" && (s.runtimeState === "RUNNING" || s.runtimeState === "STARTING") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-8 px-2.5 border-white/15 hover:bg-white/5"
-                          disabled={busyId === s.id}
-                          aria-label={`Stop ${s.name}`}
-                          onClick={() => runtimeControl(s, "stop")}
-                        >
-                          Stop
-                        </Button>
-                      )}
-                                            <Button
+                                                                  <Button
                         size="sm"
                         variant="outline"
                         className={cn("h-8 px-2.5 border-white/15 hover:bg-destructive/10 hover:text-destructive")}
