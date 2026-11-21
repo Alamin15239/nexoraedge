@@ -241,7 +241,10 @@ export function buildManifest(userId: string, origin: string): Record<string, un
     hook_attributes: { url: callback, active: false },
     redirect_url: `${callback}?uid=${encodeURIComponent(userId)}`,
     callback_urls: [callback],
-    setup_url: `${origin}/`,
+    // Post-install redirect MUST come through the callback so the
+    // installation is recorded (a setup redirect straight to the dashboard
+    // would never create the GithubInstallation row).
+    setup_url: callback,
     public: false,
     // Contents write (implies read): workflow install + dispatch;
     // Actions write: run builds; Packages read: pull GHCR images.

@@ -54,9 +54,10 @@ export async function GET(req: NextRequest) {
 
   const userId = await verifyInstallState(state);
   if (!userId) {
-    return errorPage(
-      "The install link expired or was tampered with. Open the NexoraEdge dashboard and click the Install button again."
-    );
+    // Setup redirects can arrive with an expired state (e.g. the user changed
+    // repos later). The app is installed — just not freshly bound. Send them
+    // to the dashboard; clicking Install again re-binds with a fresh state.
+    return NextResponse.redirect(new URL("/", req.url), 302);
   }
 
   try {
