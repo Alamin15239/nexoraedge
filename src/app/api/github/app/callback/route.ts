@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   if (code) {
     try {
       await convertManifestCode(db, code, uid ?? undefined);
-      return NextResponse.redirect(new URL("/", req.url), 302);
+      return NextResponse.redirect(new URL("/dashboard?tab=sites", req.url), 302);
     } catch (error) {
       // Surface the real reason — this page is the fastest way to diagnose
       // setup problems, and Workers observability captures the console log.
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     (await verifyInstallState(state)) ?? (await configCreatorId(db)) ?? (await matchUserByInstallationAccount(db, installationId));
   if (!userId) {
     // Cannot bind the installation to a user — send them to the dashboard.
-    return NextResponse.redirect(new URL("/", req.url), 302);
+    return NextResponse.redirect(new URL("/dashboard?tab=sites", req.url), 302);
   }
 
   try {
@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
     return errorPage(message);
   }
 
-  return NextResponse.redirect(new URL("/", req.url), 302);
+  return NextResponse.redirect(new URL("/dashboard?tab=sites", req.url), 302);
 }
 
 /** The user that created the app via the manifest flow — binds stateless setup redirects. */
