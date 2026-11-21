@@ -24,7 +24,7 @@ import type {
   GithubRepoItem, SiteItem,
 } from "@/lib/types";
 import { SiteSettingsPanel } from "@/components/dashboard/site-settings";
-import { usernameProblem } from "@/lib/github";
+
 import { cn } from "@/lib/utils";
 
 /* ---------- helpers ---------- */
@@ -122,7 +122,6 @@ export function SitesPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // deploy wizard
-  const [username, setUsername] = useState("");
   const [token, setToken] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [repos, setRepos] = useState<GithubRepoItem[] | null>(null);
@@ -250,39 +249,33 @@ export function SitesPanel() {
     }
   }
 
-  async function connect(withToken: boolean) {
-    // A typed token always wins: anonymous GitHub requests share 60/hour
-    // across this platform's IP, so the username-only path dies fast.
-    if (!withToken && token.trim()) {
-      withToken = true;
-      toast.info("Using your personal access token — it has a far higher rate limit than anonymous lookups.");
-    }
-    if (!withToken) {
-      // Instant client-side guard — the classic mistake is typing an email.
-      const problem = usernameProblem(username);
-      if (problem) {
-        toast.error(problem);
-        return;
-      }
-    }
+  /** Fallback only: PAT connect. The primary path is the GitHub App install. */
+  async function connect() {
+    if (!token.trim()) return;
     setConnecting(true);
     try {
       const res = await fetch("/api/github/connect", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(withToken ? { token } : { username }),
+        body: JSON.stringify({ token }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error ?? "Could not connect GitHub");
         return;
       }
-      setGh({ connected: true, ghUser: data.ghUser, hasPrivateAccess: Boolean(data.hasPrivateAccess) });
-      toast.success(`Connected to GitHub as ${data.ghUser}`, {
-        description: data.hasPrivateAccess ? "Private repositories are available." : "Public repositories only — add a token for private repos.",
-      });
+      setGh((prev) => ({
+        connected: true,
+        ghUser: data.ghUser,
+        hasPrivateAccess: Boolean(data.hasPrivateAccess),
+        appInstalled: prev?.appInstalled,
+        appAccount: prev?.appAccount,
+        appConfigured: prev?.appConfigured,
+        appSlug: prev?.appSlug,
+      }));
+      toast.success(`Connected to GitHub as ${data.ghUser}`);
       setToken("");
-      await loadRepos(data.hasPrivateAccess ? undefined : data.ghUser);
+      await loadRepos();
     } catch {
       toast.error("Network error — please try again");
     } finally {
@@ -679,55 +672,49 @@ export function SitesPanel() {
               </div>
             ) : (
               <div className="space-y-3">
-                {gh?.appConfigured && (
-                  <Button
-                    className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
-                    // Full-page navigation is required: /api/github/app/install 302s to github.com.
-                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                    onClick={() => { window.location.href = "/api/github/app/install"; }}
-                  >
-                    <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App — no token needed
-                  </Button>
+                {gh?.appConfigured ? (
+                  <>
+                    <Button
+                      className="w-full bg-violet-500 hover:bg-violet-400 text-white border-0 font-semibold"
+                      // Full-page navigation is required: /api/github/app/install 302s to github.com.
+                      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                      onClick={() => { window.location.href = "/api/github/app/install"; }}
+                    >
+                      <Github className="h-4 w-4 mr-2" /> Install the NexoraEdge GitHub App
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      One click: GitHub opens, you pick which repositories NexoraEdge may use, and they appear here automatically — no tokens, no scopes, no username.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-amber-300/80">
+                    The GitHub App is not configured on this platform yet — connect with a personal access token below.
+                  </p>
                 )}
-                <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label className="text-sm text-muted-foreground">GitHub username <span className="text-xs">(public repos)</span></label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="e.g. torvalds"
-                      className="bg-background/60 border-white/10"
-                      aria-label="GitHub username"
-                      onKeyDown={(e) => { if (e.key === "Enter" && username.trim()) connect(false); }}
-                    />
-                    <Button onClick={() => connect(false)} disabled={connecting || !username.trim()} variant="outline" className="border-white/15 hover:bg-white/5 shrink-0">
-                      {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
-                    </Button>
+                {!gh?.appConfigured && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="text-sm text-muted-foreground">Personal access token <span className="text-xs">(fallback · ghp_…)</span></label>
+                      <div className="flex gap-2">
+                        <Input
+                          value={token}
+                          onChange={(e) => setToken(e.target.value)}
+                          type="password"
+                          placeholder="ghp_… (repo + workflow + read:packages)"
+                          className="bg-background/60 border-white/10"
+                          aria-label="GitHub personal access token"
+                          onKeyDown={(e) => { if (e.key === "Enter" && token.trim()) connect(); }}
+                        />
+                        <Button onClick={() => connect()} disabled={connecting || !token.trim()} variant="outline" className="border-white/15 hover:bg-white/5 shrink-0">
+                          {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Fallback only: use a classic token with <span className="font-medium">repo + workflow + read:packages</span> scopes. Tokens are stored on your account and never shown again.
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-muted-foreground/70">Your GitHub username — the name after github.com/ — not your email address. Anonymous lookups are rate-limited by GitHub, so a token below is the reliable path.</p>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm text-muted-foreground">Personal access token <span className="text-xs">(private repos · ghp_…)</span></label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                      type="password"
-                      placeholder="ghp_… (repo read access)"
-                      className="bg-background/60 border-white/10"
-                      aria-label="GitHub personal access token"
-                      onKeyDown={(e) => { if (e.key === "Enter" && token.trim()) connect(true); }}
-                    />
-                    <Button onClick={() => connect(true)} disabled={connecting || !token.trim()} variant="outline" className="border-white/15 hover:bg-white/5 shrink-0">
-                      {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />} Connect
-                    </Button>
-                  </div>
-                </div>
-                <p className="sm:col-span-2 text-xs text-muted-foreground">
-                  If a token is entered it is used automatically — even with the username Connect (5,000 requests/hour vs 60 for anonymous). Use a classic token with <span className="font-medium">repo + workflow + read:packages</span> scopes: NexoraEdge builds framework projects in your repository via GitHub Actions and container apps are pulled from GHCR. Tokens are stored on your account, used only for your repositories, and never shown again after saving.
-                </p>
-                </div>
+                )}
               </div>
             )}
           </CardContent>
