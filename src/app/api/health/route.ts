@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRuntimeEnv } from "@/lib/runtime-env";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
 // Bump on every deploy: lets us verify which build is actually live.
-const BUILD_MARKER = "2026-11-20T20:00Z-oci-builds";
+const BUILD_MARKER = "2026-11-21T16:40Z-aws-ec2-migration";
 
 /** Presence check only — never exposes the value. */
-function bindingVisible(name: string): boolean {
+function envVisible(name: string): boolean {
   const value = getRuntimeEnv(name);
   return typeof value === "string" && value.length > 0;
 }
@@ -24,32 +23,21 @@ export async function GET() {
     console.error("health check failed", error);
   }
 
-  const bindings = {
-    DB: false,
-    ASSETS: false,
-    AUTH_SECRET: bindingVisible("AUTH_SECRET"),
-    RESEND_API_KEY: bindingVisible("RESEND_API_KEY"),
-    RESEND_FROM_EMAIL: bindingVisible("RESEND_FROM_EMAIL"),
-  };
-  try {
-    const env = getCloudflareContext().env as Record<string, unknown>;
-    bindings.DB = Boolean(env.DB);
-    bindings.ASSETS = Boolean(env.ASSETS);
-  } catch {
-    // No Cloudflare request context.
-  }
-
-  // process.env is populated by nodejs_compat_populate_process_env; captured
-  // separately from the request context to tell the two paths apart.
-  const processEnv = {
-    AUTH_SECRET: Boolean(process.env.AUTH_SECRET),
-    RESEND_API_KEY: Boolean(process.env.RESEND_API_KEY),
-    RESEND_FROM_EMAIL: Boolean(process.env.RESEND_FROM_EMAIL),
+  const env = {
+    DATABASE_URL: envVisible("DATABASE_URL"),
+    AUTH_SECRET: envVisible("AUTH_SECRET"),
+    RESEND_API_KEY: envVisible("RESEND_API_KEY"),
+    RESEND_FROM_EMAIL: envVisible("RESEND_FROM_EMAIL"),
+    AWS_ACCESS_KEY_ID: envVisible("AWS_ACCESS_KEY_ID"),
+    AWS_SECRET_ACCESS_KEY: envVisible("AWS_SECRET_ACCESS_KEY"),
+    AWS_REGION: envVisible("AWS_REGION"),
+    NEXORA_ECS_CLUSTER: envVisible("NEXORA_ECS_CLUSTER"),
+    NEXORA_AWS_GATEWAY: envVisible("NEXORA_AWS_GATEWAY"),
   };
 
-  const ok = database === "connected" && bindings.AUTH_SECRET;
+  const ok = database === "connected" && env.AUTH_SECRET;
   return NextResponse.json(
-    { status: ok ? "ok" : "error", build: BUILD_MARKER, database, bindings, processEnv },
+    { status: ok ? "ok" : "error", build: BUILD_MARKER, database, env },
     { status: ok ? 200 : 503 }
   );
 }

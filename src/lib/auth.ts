@@ -15,7 +15,7 @@ export function isAuthConfigured(): boolean {
 function getSecret(): string {
   const secret = getRuntimeEnv("AUTH_SECRET");
   if (!secret && process.env.NODE_ENV === "production") {
-    throw new Error("AUTH_SECRET must be configured in the Cloudflare Worker runtime variables and secrets");
+    throw new Error("AUTH_SECRET must be configured in the server environment (.env on the EC2 host)");
   }
   return secret || "nexora-local-development-secret";
 }

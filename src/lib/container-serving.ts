@@ -14,6 +14,13 @@ import { AwsError } from "@/lib/aws";
 import { bootSiteTask, SITE_HEADER } from "@/lib/fargate";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 
+// WebSocket passthrough uses Workers-only APIs (WebSocketPair + 101 responses
+// with a webSocket handle). On the AWS Node server there is no WebSocketPair —
+// socket.io clients negotiate their polling fallback automatically. A Node
+// `ws`-based passthrough is a follow-up.
+const WS_PASSTHROUGH_SUPPORTED =
+  typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === "function";
+
 export class ContainerError extends Error {}
 
 function html(status: number, body: string): Response {
@@ -108,6 +115,15 @@ async function proxyWebSocket(req: Request, target: string, siteId: string): Pro
 
 /** Proxy one HTTP request to the app via the ALB gateway. */
 async function proxyContainerRequest(req: Request, siteId: string): Promise<Response> {
+  // WebSocket passthrough is Workers-only (WebSocketPair). On the Node server
+  // socket.io clients negotiate their polling fallback automatically — the
+  // 101 upgrade path is only entered when WS passthrough is supported.
+  if (req.headers.get("upgrade")?.toLowerCase() === "websocket" && !WS_PASSTHROUGH_SUPPORTED) {
+    return html(
+      501,
+      `<!doctype html><html><body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0"><div style="text-align:center"><h1>501</h1><p>WebSocket upgrades are not enabled on this server — the app's realtime features fall back to polling.</p></div></body></html>`
+    );
+  }
   const target = gatewayTarget(req, siteId);
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const body = hasBody ? await req.arrayBuffer() : undefined;

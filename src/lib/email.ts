@@ -19,12 +19,12 @@ function requiredEnv(name: string): string {
   if (!value) {
     if (name === "RESEND_FROM_EMAIL") {
       throw new EmailDeliveryError(
-        'The RESEND_FROM_EMAIL variable is not set in Cloudflare (Worker → Settings → Variables and Secrets). Add it as "NexoraEdge <noreply@nexoraedge.digital>" (the domain must be verified in Resend first).'
+        'The RESEND_FROM_EMAIL variable is not set in the server environment (.env on the EC2 host). Add it as "NexoraEdge <noreply@nexoraedge.digital>" (the domain must be verified in Resend first).'
       );
     }
     if (name === "RESEND_API_KEY") {
       throw new EmailDeliveryError(
-        "The RESEND_API_KEY secret is not set in Cloudflare (Worker → Settings → Variables and Secrets). Add the key from resend.com/api-keys, then redeploy."
+        "The RESEND_API_KEY secret is not set in the server environment (.env on the EC2 host). Add the key from resend.com/api-keys, then redeploy."
       );
     }
     throw new EmailDeliveryError(`${name} is not configured`);
@@ -66,7 +66,7 @@ export async function sendResendEmail(input: {
     }
 
     if (response.status === 401 || /api[_ ]?key/i.test(upstream)) {
-      upstream = `Resend rejected the API key (401). Check that RESEND_API_KEY in Cloudflare is the current key from resend.com/api-keys. (${upstream})`;
+      upstream = `Resend rejected the API key (401). Check that RESEND_API_KEY in the server environment is the current key from resend.com/api-keys. (${upstream})`;
     } else if (
       response.status === 403 ||
       /only send testing emails|restricted/i.test(upstream)

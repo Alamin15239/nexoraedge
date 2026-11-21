@@ -7,7 +7,6 @@ import { parseRepoInput, SiteError } from "@/lib/sites";
 import { GhError, getUserToken } from "@/lib/github";
 import { advanceRemoteBuild } from "@/lib/remote-build";
 import { advanceOciBuild } from "@/lib/oci-build";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -26,18 +25,14 @@ export async function GET() {
   });
 
   // Keep remote builds moving even when no monitor is open: the dashboard
-  // polls this list every 3s while anything is active.
+  // polls this list every 3s while anything is active. Each advance logs its
+  // own progress; the next poll continues where it stopped.
   const building = rows.filter((r) => r.status === "BUILDING").slice(0, 2);
   if (building.length > 0) {
-    try {
-      const { ctx: cfCtx } = getCloudflareContext();
-      const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
-      for (const row of building) {
-        cfCtx.waitUntil(advanceRemoteBuild(db, row.id, ghToken));
-        cfCtx.waitUntil(advanceOciBuild(db, row.id, ghToken));
-      }
-    } catch {
-      // no Cloudflare context (local dev) — the next poll retries
+    const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
+    for (const row of building) {
+      void advanceRemoteBuild(db, row.id, ghToken).catch(() => undefined);
+      void advanceOciBuild(db, row.id, ghToken).catch(() => undefined);
     }
   }
 

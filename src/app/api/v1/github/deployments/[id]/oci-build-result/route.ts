@@ -17,7 +17,6 @@ import { verifyGitHubOidc, OidcError } from "@/lib/oidc";
 import { OCI_AUDIENCE, OCI_CALLBACK_MARKER, OCI_WORKFLOW_PATH } from "@/lib/oci-build";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 import { provisionSiteRuntime } from "@/lib/fargate";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -114,14 +113,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   // 4. Provision on AWS Fargate (scale-to-zero): SSM auth, task definition,
   //    target group + ALB rule → deployment LIVE, site parked at STOPPED.
-  //    waitUntil keeps the HTTP response fast; failures land in the log.
-  try {
-    const { ctx: cfCtx } = getCloudflareContext();
-    cfCtx.waitUntil(provisionSiteRuntime(db, id, deployment.siteId, deployment.userId));
-  } catch {
-    // no Cloudflare context (local dev) — run detached, best effort
-    void provisionSiteRuntime(db, id, deployment.siteId, deployment.userId).catch(() => undefined);
-  }
+  //    Detached: the HTTP response returns immediately; failures land in the log.
+  void provisionSiteRuntime(db, id, deployment.siteId, deployment.userId).catch(() => undefined);
 
   return NextResponse.json({ ok: true, status: "IMAGE_READY" });
 }

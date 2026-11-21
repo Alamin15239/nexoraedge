@@ -58,6 +58,32 @@
       "Resource": "arn:aws:ssm:*:160771424482:parameter/nexora/*"
     },
     {
+      "Sid": "DeployViaSsm",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:SendCommand",
+        "ssm:ListCommandInvocations",
+        "ssm:GetCommandInvocation"
+      ],
+      "Resource": [
+        "arn:aws:ecs:*:160771424482:cluster/*",
+        "arn:aws:ec2:*:160771424482:instance/*"
+      ]
+    },
+    {
+      "Sid": "ReleaseArtifactsBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::nexoraedge-releases",
+        "arn:aws:s3:::nexoraedge-releases/*"
+      ]
+    },
+    {
       "Sid": "PassOnlyNexoraTaskRoles",
       "Effect": "Allow",
       "Action": "iam:PassRole",

@@ -3,7 +3,6 @@
    so it keeps running after the HTTP response returns. */
 
 import type { PrismaClient } from "@prisma/client";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { SiteError, slugifySubdomain, isValidSubdomain, subdomainProblem } from "@/lib/sites";
 import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
@@ -174,14 +173,9 @@ export async function createDeployment(
     data: { deploymentId: deployment.id, level: "info", message: `Queued — waiting for a NexoraEdge build runner…` },
   });
 
-  // Kick off the pipeline so it keeps running after this response returns.
-  try {
-    const { ctx } = getCloudflareContext();
-    ctx.waitUntil(runDeployment(db, { deploymentId: deployment.id, siteId, owner, repo, branch, token }));
-  } catch {
-    // Local dev / no Cloudflare context: run detached (best effort).
-    void runDeployment(db, { deploymentId: deployment.id, siteId, owner, repo, branch, token }).catch(() => undefined);
-  }
+  // Kick off the pipeline detached — it logs its own progress and failures
+  // to deploymentLog (survives server restarts via the deployment row).
+  void runDeployment(db, { deploymentId: deployment.id, siteId, owner, repo, branch, token }).catch(() => undefined);
 
   return deployment;
 }

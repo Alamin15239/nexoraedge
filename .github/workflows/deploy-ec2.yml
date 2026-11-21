@@ -1,0 +1,69 @@
+name: Deploy to AWS EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Enabled by the repo variable once the EC2 + S3 + IAM setup is done.
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build (standalone)
+        run: npm run build
+
+      - name: Package release
+        run: |
+          SHA="${GITHUB_SHA::12}"
+          echo "sha=$SHA" >> "$GITHUB_ENV"
+          mkdir -p .next/standalone/scripts
+          cp scripts/base-tables.sql .next/standalone/scripts/base-tables.sql
+          tar -czf "release-$SHA.tar.gz" -C .next/standalone .
+
+      - name: Upload release to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          aws s3 cp "release-$SHA.tar.gz" "s3://${{ vars.S3_BUCKET }}/releases/$SHA.tar.gz" --region "$AWS_REGION"
+
+      - name: Deploy on the EC2 via SSM
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "nexoraedge deploy $SHA" \
+            --parameters "commands=['/opt/nexoraedge/deploy.sh $SHA ${{ vars.S3_BUCKET }}']" \
+            --region "$AWS_REGION" \
+            --output text --query 'Command.CommandId')
+          echo "SSM command: $CMD_ID"
+          aws ssm wait command-executed \
+            --command-id "$CMD_ID" --instance-id "$EC2_INSTANCE_ID" --region "$AWS_REGION"
+
+      - name: Verify health through the tunnel
+        run: sleep 5 && curl -fsS "https://nexoraedge.digital/api/health" | grep -q '"status":"ok"'

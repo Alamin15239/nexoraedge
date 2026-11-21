@@ -4,7 +4,6 @@
    PENDING domains automatically so propagation is picked up hands-free. */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
@@ -22,18 +21,13 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** Re-check stale PENDING domains in the background (no await). */
+/** Re-check stale PENDING domains detached (the client "Check now" button also covers it). */
 function kickVerification(domains: Array<{ id: string; status: string; lastCheckedAt: Date | null }>) {
-  try {
-    const { ctx } = getCloudflareContext();
-    for (const d of domains) {
-      const stale = !d.lastCheckedAt || Date.now() - d.lastCheckedAt.getTime() > 45_000;
-      if (d.status === "PENDING" && stale) {
-        ctx.waitUntil(verifySiteDomain(getDb(), d.id));
-      }
+  for (const d of domains) {
+    const stale = !d.lastCheckedAt || Date.now() - d.lastCheckedAt.getTime() > 45_000;
+    if (d.status === "PENDING" && stale) {
+      void verifySiteDomain(getDb(), d.id).catch(() => undefined);
     }
-  } catch {
-    // no Cloudflare context (local dev) — the client "Check now" button covers it
   }
 }
 
@@ -117,12 +111,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   });
 
   // Check DNS right away — most providers are already configured by now.
-  try {
-    const { ctx } = getCloudflareContext();
-    ctx.waitUntil(verifySiteDomain(db, created.id));
-  } catch {
-    void verifySiteDomain(db, created.id).catch(() => undefined);
-  }
+  void verifySiteDomain(db, created.id).catch(() => undefined);
 
   return NextResponse.json({ domain: toSiteDomainItem(created) }, { status: 201 });
 }
