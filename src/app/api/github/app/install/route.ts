@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { appConfigured, buildManifest, createInstallState, getAppConfig } from "@/lib/github-app";
+import { appConfigured, buildManifest, createInstallState, getAppConfig, manifestUrl } from "@/lib/github-app";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +29,5 @@ export async function GET(req: NextRequest) {
 
   // First ever install: create the app automatically via the manifest flow.
   const manifest = buildManifest(sessionUser.id, req.nextUrl.origin);
-  return NextResponse.redirect(
-    `https://github.com/configurations/apps/new?state=${encodeURIComponent(JSON.stringify(manifest))}`,
-    302
-  );
+  return NextResponse.redirect(manifestUrl(manifest), 302);
 }

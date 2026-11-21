@@ -255,7 +255,9 @@ export function buildManifest(userId: string, origin: string): Record<string, un
 }
 
 export function manifestUrl(manifest: Record<string, unknown>): string {
-  return `https://github.com/configurations/apps/new?state=${encodeURIComponent(JSON.stringify(manifest))}`;
+  // GitHub's manifest-flow endpoint (docs: "Registering a GitHub App from a
+  // manifest") — the old /configurations/apps/new URL is retired.
+  return `https://github.com/settings/apps/new?state=${encodeURIComponent(JSON.stringify(manifest))}`;
 }
 
 /** Exchange the manifest-flow code for the app credentials and store them. */
