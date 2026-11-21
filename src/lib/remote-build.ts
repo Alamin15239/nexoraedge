@@ -9,10 +9,10 @@
         - dispatch workflow_dispatch with build inputs,
         - log a "[remote] dispatched" marker line.
    2. Status endpoints (GET /api/deployments[/id]) call advanceRemoteBuild()
-      inside waitUntil on every poll — the client's 1.2s/3s polling drives the
+      as part of each status poll — the client's 1.2s/3s polling drives the
       state machine forward (serverless-safe: no long-running waits).
    3. When the run completes, the artifact zip (nexora-site-<deploymentId>) is
-      downloaded, unpacked with a minimal ZIP reader and published to D1.
+      downloaded, unpacked with a minimal ZIP reader and published to the application database.
 
    Full-stack repos (API routes, Prisma, next-auth, socket.io…) never reach
    the dispatcher: they fail with an honest list of what static hosting
@@ -297,7 +297,7 @@ export function planBuildForFramework(frameworkLabel: string, deps: Record<strin
   return { frameworkKey: "node", buildCommand: "npm run build", outputDir: "auto", nextExport: false };
 }
 
-/* ---------- dispatch (runs inside the deployment waitUntil) ---------- */
+/* ---------- dispatch (is advanced during deployment polling) ---------- */
 
 export const ENV_PATH = ".github/nexora-env.cjs";
 const MAX_ENV_JSON_BYTES = 6000;
@@ -395,7 +395,7 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
   await deployLog(ctx, "info", `Build queued on GitHub Actions (${owner}/${repo}@${branch}, framework: ${plan.frameworkKey}). NexoraEdge polls the run automatically — keep this page open to watch it live.`);
 }
 
-/* ---------- poll-driven state machine (runs inside status-endpoint waitUntil) ---------- */
+/* ---------- poll-driven state machine (is advanced during status polling) ---------- */
 
 interface AdvanceDeps {
   db: PrismaClient;
@@ -427,7 +427,7 @@ async function lastLogStartingWith(db: PrismaClient, deploymentId: string, prefi
 }
 
 /**
- * Called from GET /api/deployments and GET /api/deployments/[id] via waitUntil.
+ * Called from GET /api/deployments and GET /api/deployments/[id] during status polling.
  * Throttled by the newest log line (any level): skip if a line was written
  * less than 3.5s ago — client polls arrive every 1.2s/3s, so at most one
  * advance runs per ~4s. Level "debug" lines drive the throttle and are
