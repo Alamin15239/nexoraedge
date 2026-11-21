@@ -26,11 +26,7 @@ export interface SiteItem {
   branch: string;
   fileCount: number;
   totalSize: number;
-  status: "ACTIVE" | "FAILED" | "BUILDING" | "IMAGE_READY" | "LIVE";
-  // Container runtime (phase 2): CONTAINER sites run on AWS Fargate with
-  // scale-to-zero; runtimeState tracks the task (STOPPED/STARTING/RUNNING).
-  runtime: "STATIC" | "CONTAINER";
-  runtimeState: "STOPPED" | "STARTING" | "RUNNING" | null;
+  status: "ACTIVE" | "FAILED" | "BUILDING";
   lastError: string | null;
   warnings: string[];
   url: string;
@@ -43,8 +39,6 @@ export type DeploymentStatusValue =
   | "BUILDING"
   | "DEPLOYING"
   | "SUCCESS"
-  | "IMAGE_READY"
-  | "LIVE"
   | "FAILED"
   | "CANCELED";
 
@@ -83,9 +77,6 @@ export interface DeploymentItem {
   commitMessage: string | null;
   status: DeploymentStatusValue;
   error: string | null;
-  // OCI container builds: set when status is IMAGE_READY.
-  imageRef: string | null;
-  imageDigest: string | null;
   fileCount: number;
   totalSize: number;
   warnings: string[];
