@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { getInstallationAccount, GithubAppError, verifyInstallState } from "@/lib/github-app";
+import { convertManifestCode, createInstallState, getInstallationAccount, GithubAppError, verifyInstallState } from "@/lib/github-app";
 
 export const dynamic = "force-dynamic";
 
@@ -23,14 +23,34 @@ function errorPage(message: string): Response {
 
 export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
+  const code = params.get("code");
   const installationId = params.get("installation_id");
   const state = params.get("state");
+  const uid = params.get("uid");
+
+  const db = getDb();
+  await ensureSitesSchema(db);
+
+  // Manifest-flow return: GitHub created the app and posts the credentials
+  // back as `code`. Exchange them, store the config, then head to the
+  // install page (bound to the user that started the flow via ?uid=).
+  if (code) {
+    try {
+      const { slug } = await convertManifestCode(db, code);
+      const installState = await createInstallState(uid ?? "");
+      return NextResponse.redirect(
+        `https://github.com/apps/${slug}/installations/new?state=${encodeURIComponent(installState)}`,
+        302
+      );
+    } catch (error) {
+      const message = error instanceof GithubAppError ? error.message : "Could not create the GitHub App.";
+      return errorPage(message);
+    }
+  }
 
   if (!installationId || !/^\d+$/.test(installationId)) {
     return errorPage("GitHub did not send an installation id — was the app installed correctly?");
   }
-  const db = getDb();
-  await ensureSitesSchema(db);
 
   const userId = await verifyInstallState(state);
   if (!userId) {
@@ -40,7 +60,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const accountLogin = await getInstallationAccount(installationId);
+    const accountLogin = await getInstallationAccount(db, installationId);
     await db.githubInstallation.upsert({
       where: { userId },
       create: { userId, installationId, accountLogin },

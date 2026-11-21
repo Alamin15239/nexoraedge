@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { appConfigured, appSlug } from "@/lib/github-app";
+import { appConfigured, getAppConfig } from "@/lib/github-app";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +15,7 @@ export async function GET() {
   await ensureSitesSchema(db);
   const row = await db.githubToken.findUnique({ where: { userId: sessionUser.id } }).catch(() => null);
   const installation = await db.githubInstallation.findUnique({ where: { userId: sessionUser.id } }).catch(() => null);
-
-  let configured = false;
-  let slug: string | null = null;
-  try {
-    configured = appConfigured();
-    slug = configured ? appSlug() : null;
-  } catch {
-    // app secrets missing — surface appConfigured: false so the UI hides the install button
-  }
+  const config = await getAppConfig(db).catch(() => null);
 
   return NextResponse.json({
     connected: Boolean(row) || Boolean(installation),
@@ -31,7 +23,7 @@ export async function GET() {
     hasPrivateAccess: Boolean(row) || Boolean(installation),
     appInstalled: Boolean(installation),
     appAccount: installation?.accountLogin ?? null,
-    appConfigured: configured,
-    appSlug: slug,
+    appConfigured: config !== null,
+    appSlug: config?.slug ?? null,
   });
 }

@@ -19,7 +19,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { AwsError, awsRegion, ecsCall, elbv2Call, ec2Call, ssmCall, xmlPick } from "@/lib/aws";
 import { getRuntimeEnv } from "@/lib/runtime-env";
-import { appSlug, getAppInstallationTokenForUser } from "@/lib/github-app";
+import { getAppInstallationTokenForUser } from "@/lib/github-app";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 
 export const SITE_HEADER = "x-nexora-site";
@@ -114,13 +114,8 @@ async function putGhcrAuthParameter(db: PrismaClient, siteId: string, userId: st
   try {
     const appToken = await getAppInstallationTokenForUser(db, userId);
     if (appToken) {
-      let slug = "nexoraedge";
-      try {
-        slug = appSlug();
-      } catch {
-        // slug unknown — GHCR accepts any non-empty username with a valid token
-      }
-      authJson = JSON.stringify({ username: slug, password: appToken });
+      // GHCR ignores the username for token auth — any non-empty value works.
+      authJson = JSON.stringify({ username: "nexoraedge-app", password: appToken });
     } else {
       authJson = await patAuthJson(db, userId);
     }

@@ -1,22 +1,32 @@
-/* GitHub App integration (Vercel-style "Install → pick repos → deploy").
+/* GitHub App integration (Vercel-style "Install → pick repos → deploy") —
+   fully automatic via GitHub's MANIFEST FLOW:
 
-   The platform owner registers ONE GitHub App; customers just click
-   "Install" on GitHub — no personal access tokens, no scope confusion.
+   1. The dashboard "Install" button redirects to
+      github.com/configurations/apps/new?state=<manifest> when no app exists
+      yet. The manifest pre-fills name, permissions and callback URLs.
+   2. The user clicks "Create GitHub App" (one click — everything pre-filled).
+   3. GitHub redirects back with a `code`; we exchange it at
+      /app-manifests/{code}/conversions and receive the FULL credentials
+      (id, slug, private key) — saved to D1 automatically. No secrets to
+      configure, no key downloads.
+   4. Redirect straight to the install page → user picks repos → done.
 
-   Auth model:
-   - App JWT (RS256, iss = app id, 10 min) signs installation-token requests.
-   - Installation tokens (1 h, scoped to the installed repos + the App's
-     permissions: Contents RW, Actions RW, Packages R) drive everything the
-     PAT used to: repo listing, branch listing, workflow install/dispatch.
-   - The private key is PKCS#1 PEM (GitHub's format); WebCrypto needs PKCS#8,
-     so we do the small ASN.1 wrap ourselves — no crypto dependencies.
-
-   Secrets: GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_PRIVATE_KEY. */
+   Auth model: the App JWT (RS256, iss = app id, ~9 min) signs installation-
+   token requests; installation tokens (1 h) drive repo listing, workflow
+   install/dispatch — everything the PAT used to. Private keys are PKCS#1
+   PEM (GitHub's format); WebCrypto needs PKCS#8, so we do the small ASN.1
+   wrap ourselves. Stored in D1 (GithubAppConfig), like the GithubToken. */
 
 import type { PrismaClient } from "@prisma/client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 
 export class GithubAppError extends Error {}
+
+export interface GithubAppConfig {
+  appId: string;
+  slug: string;
+  pem: string;
+}
 
 export interface GhRepo {
   name: string;
@@ -30,32 +40,15 @@ export interface GhRepo {
   pushedAt: string | null;
 }
 
-/* ---------- configuration ---------- */
+/* ---------- configuration (from D1, created via manifest flow) ---------- */
 
-export function appConfigured(): boolean {
-  return Boolean(
-    getRuntimeEnv("GITHUB_APP_ID")?.trim() &&
-    getRuntimeEnv("GITHUB_APP_SLUG")?.trim() &&
-    getRuntimeEnv("GITHUB_APP_PRIVATE_KEY")?.trim()
-  );
+export async function getAppConfig(db: PrismaClient): Promise<GithubAppConfig | null> {
+  const row = await db.githubAppConfig.findFirst().catch(() => null);
+  return row ? { appId: row.appId, slug: row.slug, pem: row.pem } : null;
 }
 
-function appId(): string {
-  const id = getRuntimeEnv("GITHUB_APP_ID")?.trim();
-  if (!id) throw new GithubAppError("GITHUB_APP_ID is not configured on the platform.");
-  return id;
-}
-
-export function appSlug(): string {
-  const slug = getRuntimeEnv("GITHUB_APP_SLUG")?.trim();
-  if (!slug) throw new GithubAppError("GITHUB_APP_SLUG is not configured on the platform.");
-  return slug;
-}
-
-function privateKeyPem(): string {
-  const pem = getRuntimeEnv("GITHUB_APP_PRIVATE_KEY")?.trim();
-  if (!pem) throw new GithubAppError("GITHUB_APP_PRIVATE_KEY is not configured on the platform.");
-  return pem;
+export async function appConfigured(db: PrismaClient): Promise<boolean> {
+  return (await getAppConfig(db)) !== null;
 }
 
 /* ---------- PEM / DER handling ---------- */
@@ -71,7 +64,7 @@ function pemToDer(pem: string): { der: Uint8Array; isPkcs1: boolean } {
     der = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) der[i] = bin.charCodeAt(i);
   } catch {
-    throw new GithubAppError("The GitHub App private key is not valid base64 — re-download the .pem file.");
+    throw new GithubAppError("The GitHub App private key is not valid base64 — recreate the app.");
   }
   const isPkcs1 = pem.includes("BEGIN RSA PRIVATE KEY");
   return { der, isPkcs1 };
@@ -92,19 +85,19 @@ function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array {
   return out;
 }
 
-let cachedKey: { key: CryptoKey; expiresAt: number } | null = null;
+let cachedKey: { key: CryptoKey; pem: string } | null = null;
 
-async function appSigningKey(): Promise<CryptoKey> {
-  if (cachedKey && Date.now() < cachedKey.expiresAt) return cachedKey.key;
-  const { der, isPkcs1 } = pemToDer(privateKeyPem());
+async function appSigningKey(config: GithubAppConfig): Promise<CryptoKey> {
+  if (cachedKey && cachedKey.pem === config.pem) return cachedKey.key;
+  const { der, isPkcs1 } = pemToDer(config.pem);
   const pkcs8 = isPkcs1 ? pkcs1ToPkcs8(der) : der;
   let key: CryptoKey;
   try {
     key = await crypto.subtle.importKey("pkcs8", pkcs8 as unknown as ArrayBuffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   } catch {
-    throw new GithubAppError("The GitHub App private key could not be parsed — make sure GITHUB_APP_PRIVATE_KEY contains the full .pem contents.");
+    throw new GithubAppError("The GitHub App private key could not be parsed — recreate the app via the Install button.");
   }
-  cachedKey = { key, expiresAt: Date.now() + 10 * 60 * 1000 };
+  cachedKey = { key, pem: config.pem };
   return key;
 }
 
@@ -118,12 +111,11 @@ function b64urlJson(value: unknown): string {
   return b64urlBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/** RS256 App JWT (iss = app id, ~9 min validity) for installation APIs. */
-export async function appJwt(): Promise<string> {
-  const key = await appSigningKey();
-  const id = appId();
+/** RS256 App JWT (iss = app id, ~8 min validity) for installation APIs. */
+export async function appJwt(config: GithubAppConfig): Promise<string> {
+  const key = await appSigningKey(config);
   const now = Math.floor(Date.now() / 1000);
-  const signingInput = `${b64urlJson({ alg: "RS256", typ: "JWT" })}.${b64urlJson({ iat: now - 60, exp: now + 480, iss: id })}`;
+  const signingInput = `${b64urlJson({ alg: "RS256", typ: "JWT" })}.${b64urlJson({ iat: now - 60, exp: now + 480, iss: config.appId })}`;
   const signature = await crypto.subtle.sign(
     { name: "RSASSA-PKCS1-v1_5" },
     key,
@@ -140,11 +132,14 @@ interface CachedToken {
 }
 const tokenCache = new Map<string, CachedToken>();
 
-export async function installationToken(installationId: string): Promise<string> {
+export async function installationToken(db: PrismaClient, installationId: string): Promise<string> {
   const cached = tokenCache.get(installationId);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
 
-  const jwt = await appJwt();
+  const config = await getAppConfig(db);
+  if (!config) throw new GithubAppError("The GitHub App is not set up yet — click Install to create it.");
+  const jwt = await appJwt(config);
+
   let res: Response;
   try {
     res = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
@@ -175,8 +170,8 @@ export async function getAppInstallationTokenForUser(db: PrismaClient, userId: s
   try {
     const installation = await db.githubInstallation.findUnique({ where: { userId }, select: { installationId: true } });
     if (!installation) return null;
-    if (!appConfigured()) return null;
-    return await installationToken(installation.installationId);
+    if (!(await appConfigured(db))) return null;
+    return await installationToken(db, installation.installationId);
   } catch (error) {
     if (error instanceof GithubAppError) throw error;
     return null;
@@ -223,8 +218,10 @@ export async function listInstallationRepos(installationToken: string): Promise<
 }
 
 /** Installation details (account login) via the App JWT. */
-export async function getInstallationAccount(installationId: string): Promise<string> {
-  const jwt = await appJwt();
+export async function getInstallationAccount(db: PrismaClient, installationId: string): Promise<string> {
+  const config = await getAppConfig(db);
+  if (!config) throw new GithubAppError("The GitHub App is not set up yet.");
+  const jwt = await appJwt(config);
   const res = await fetch(`https://api.github.com/app/installations/${installationId}`, {
     headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
     signal: AbortSignal.timeout(15000),
@@ -234,19 +231,94 @@ export async function getInstallationAccount(installationId: string): Promise<st
   return data.account?.login ?? "unknown";
 }
 
+/* ---------- manifest flow (automatic app creation) ---------- */
+
+export function buildManifest(userId: string, origin: string): Record<string, unknown> {
+  const callback = `${origin}/api/github/app/callback`;
+  return {
+    name: "NexoraEdge",
+    url: origin,
+    hook_attributes: { url: callback, active: false },
+    redirect_url: `${callback}?uid=${encodeURIComponent(userId)}`,
+    callback_urls: [callback],
+    setup_url: `${origin}/`,
+    public: false,
+    // Contents RW: workflow install + dispatch; Actions RW: run builds;
+    // Packages R: pull GHCR images for Fargate. Metadata is implicit.
+    default_permissions: {
+      contents: "read&write",
+      actions: "write",
+      packages: "read",
+    },
+    default_events: [],
+  };
+}
+
+export function manifestUrl(manifest: Record<string, unknown>): string {
+  return `https://github.com/configurations/apps/new?state=${encodeURIComponent(JSON.stringify(manifest))}`;
+}
+
+/** Exchange the manifest-flow code for the app credentials and store them. */
+export async function convertManifestCode(db: PrismaClient, code: string): Promise<{ slug: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+      method: "POST",
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "NexoraEdge-Deploy" },
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new GithubAppError("Could not reach api.github.com to create the app — try again.");
+  }
+  if (!res.ok) throw new GithubAppError(`GitHub refused the app creation (HTTP ${res.status}) — the code may be expired; click Install again.`);
+  const app = (await res.json()) as {
+    id: number;
+    slug: string;
+    pem: string;
+    client_id?: string;
+    client_secret?: string;
+    webhook_secret?: string;
+  };
+  if (!app.id || !app.slug || !app.pem) throw new GithubAppError("GitHub returned incomplete app credentials — recreate the app.");
+
+  const existing = await db.githubAppConfig.findFirst();
+  const data = {
+    appId: String(app.id),
+    slug: app.slug,
+    pem: app.pem,
+    clientId: app.client_id ?? null,
+    clientSecret: app.client_secret ?? null,
+    webhookSecret: app.webhook_secret ?? null,
+  };
+  if (existing) {
+    await db.githubAppConfig.update({ where: { id: existing.id }, data });
+  } else {
+    await db.githubAppConfig.create({ data });
+  }
+  return { slug: app.slug };
+}
+
 /* ---------- install-flow state (HMAC-signed, 15 min) ---------- */
+
+
+function getAuthSecret(): string {
+  return getRuntimeEnv("AUTH_SECRET") ?? "nexora-local-development-secret";
+}
+
+const STATE_TTL_MS = 15 * 60 * 1000;
 
 function b64urlJsonRaw(value: string): string {
   return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function b64urlDecodeRaw(value: string): string {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.replace(/-/g, "+").replace(/_/g, "/").length % 4)) % 4);
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
   return atob(padded);
 }
 
 async function hmac(payload: string): Promise<string> {
-  const secret = getRuntimeEnv("AUTH_SECRET") ?? "nexora-local-development-secret";
+  const secret = getAuthSecret();
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret) as unknown as ArrayBuffer,
@@ -256,8 +328,6 @@ async function hmac(payload: string): Promise<string> {
   );
   return b64urlBytes(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload) as unknown as ArrayBuffer)));
 }
-
-const STATE_TTL_MS = 15 * 60 * 1000;
 
 /** Signed state linking a GitHub App install to a Nexora user (15 min). */
 export async function createInstallState(userId: string): Promise<string> {

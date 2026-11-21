@@ -102,6 +102,20 @@ async function run(db: PrismaClient) {
      )`
   );
   await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubInstallation_installationId_key" ON "GithubInstallation"("installationId")`);
+  await db.$executeRawUnsafe(
+    `CREATE TABLE IF NOT EXISTS "GithubAppConfig" (
+       "id" TEXT NOT NULL PRIMARY KEY,
+       "appId" TEXT NOT NULL,
+       "slug" TEXT NOT NULL,
+       "pem" TEXT NOT NULL,
+       "clientId" TEXT,
+       "clientSecret" TEXT,
+       "webhookSecret" TEXT,
+       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+     )`
+  );
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubAppConfig_appId_key" ON "GithubAppConfig"("appId")`);
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "GithubAppConfig_slug_key" ON "GithubAppConfig"("slug")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_userId_idx" ON "Deployment"("userId")`);
   await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Deployment_siteId_idx" ON "Deployment"("siteId")`);
   await db.$executeRawUnsafe(
