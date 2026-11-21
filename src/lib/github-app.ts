@@ -254,10 +254,26 @@ export function buildManifest(userId: string, origin: string): Record<string, un
   };
 }
 
-export function manifestUrl(manifest: Record<string, unknown>): string {
-  // GitHub's manifest-flow endpoint (docs: "Registering a GitHub App from a
-  // manifest") — the old /configurations/apps/new URL is retired.
-  return `https://github.com/settings/apps/new?state=${encodeURIComponent(JSON.stringify(manifest))}`;
+/**
+ * The manifest-flow handoff page: GitHub requires the manifest as a POSTed
+ * form field (name `manifest`) to `https://github.com/settings/apps/new`,
+ * with an optional CSRF `state` in the action URL. We render an
+ * auto-submitting form (Probot pattern) so the user just lands on the
+ * pre-filled creation page.
+ */
+export function installFormHtml(manifest: Record<string, unknown>, state: string): string {
+  const escape = (value: string) =>
+    value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const manifestJson = escape(JSON.stringify(manifest));
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Creating the NexoraEdge GitHub App…</title></head>` +
+    `<body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">` +
+    `<div style="text-align:center"><h1 style="font-weight:500">Creating the NexoraEdge GitHub App…</h1>` +
+    `<p style="color:#9fb0d0">Redirecting to GitHub — click Continue below if nothing happens.</p>` +
+    `<form action="https://github.com/settings/apps/new?state=${encodeURIComponent(state)}" method="post" id="manifest-form">` +
+    `<input type="hidden" name="manifest" value="${manifestJson}">` +
+    `<noscript><button type="submit" style="padding:10px 20px;background:#8b5cf6;color:#fff;border:0;border-radius:8px;font-size:15px">Continue to GitHub</button></noscript>` +
+    `</form></div>` +
+    `<script>document.getElementById("manifest-form").submit();</script></body></html>`;
 }
 
 /** Exchange the manifest-flow code for the app credentials and store them. */

@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { appConfigured, buildManifest, createInstallState, getAppConfig, manifestUrl } from "@/lib/github-app";
+import { appConfigured, buildManifest, createInstallState, getAppConfig, installFormHtml } from "@/lib/github-app";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // First ever install: create the app automatically via the manifest flow.
+  // First ever install: GitHub requires the manifest as a POSTed form field —
+  // return the auto-submitting handoff page (Probot pattern).
   const manifest = buildManifest(sessionUser.id, req.nextUrl.origin);
-  return NextResponse.redirect(manifestUrl(manifest), 302);
+  const state = await createInstallState(sessionUser.id);
+  return new Response(installFormHtml(manifest, state), {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
 }

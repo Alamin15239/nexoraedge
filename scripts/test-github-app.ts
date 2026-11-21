@@ -10,7 +10,7 @@
    8. listInstallationRepos mapping */
 import { existsSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
-import { appConfigured, appJwt, buildManifest, convertManifestCode, createInstallState, verifyInstallState, installationToken, listInstallationRepos, getAppConfig } from "@/lib/github-app";
+import { appConfigured, appJwt, buildManifest, convertManifestCode, createInstallState, verifyInstallState, installationToken, listInstallationRepos, getAppConfig, installFormHtml } from "@/lib/github-app";
 import { getUserToken } from "@/lib/github";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { PrismaClient } from "@prisma/client";
@@ -127,6 +127,15 @@ await check("pre-fills name, permissions, callback + uid-bound redirect", () => 
   if (!json.includes('"packages":"read"')) throw new Error("packages permission");
   const hook = manifest.hook_attributes as { active: boolean };
   if (hook.active !== false) throw new Error("webhook must be inactive");
+});
+await check("handoff form POSTs the manifest to GitHub with the CSRF state", () => {
+  const manifest = buildManifest("user_abc", "https://nexoraedge.digital");
+  const state = "csrf-state-token";
+  const html = installFormHtml(manifest, state);
+  if (!html.includes('action="https://github.com/settings/apps/new?state=csrf-state-token"')) throw new Error("action/state missing");
+  if (!html.includes('name="manifest"')) throw new Error("manifest field missing");
+  if (!html.includes("read&amp;write")) throw new Error("manifest JSON not HTML-escaped");
+  if (!html.includes("auto") || !html.includes(".submit()")) throw new Error("auto-submit missing");
 });
 
 /* ---------- 3. conversion ---------- */
