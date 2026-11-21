@@ -1,22 +1,7 @@
-/* NexoraEdge deployment pipeline — Vercel-style staged builds with a live,
-   streaming log persisted in the application database.
-
-   Status flow: QUEUED → BUILDING → DEPLOYING → SUCCESS | FAILED | CANCELED
-   The pipeline is started by the deployment service after the API response returns;
-   clients poll GET /api/deployments/[id] (cursor by log id) to stream logs.
-
-   Source is pulled two ways:
-   - Public repos: GitHub tarball → gunzip (DecompressionStream) → tar parse.
-   - Private repos (user token): git trees API → raw.githubusercontent blobs.
-
-   Everything is honest: file counts, sizes, warnings and failures come from
-   real network data. Build-required frameworks without committed static
-   output are built remotely on GitHub Actions (remote-build.ts). Repos that
-   ship a Dockerfile deploy as container images instead (oci-build.ts): the
-   image is built on GitHub Actions and recorded after a verified OIDC
-   callback (IMAGE_READY — running it needs a container runtime, later
-   feature). Other repos with server-side features fail with an honest
-   explanation. */
+/* NexoraEdge static deployment pipeline.
+   Public and private repositories are fetched from GitHub, analyzed, and
+   published as static files. Frameworks requiring server-side execution are
+   rejected until a dedicated application runtime is implemented. */
 
 import type { PrismaClient } from "@prisma/client";
 import {
@@ -415,7 +400,7 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
         }
         const plan = planBuildForFramework(framework.label, deps);
         // Build-time environment variables (Vercel-style) travel to the
-        // GitHub Actions build — values stay in D1 and the dispatch payload.
+        // GitHub Actions build — values stay in the application database and dispatch payload.
         const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
         const envVars: Record<string, string> = {};
         for (const row of envRows) envVars[row.key] = row.value;
