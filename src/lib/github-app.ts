@@ -18,7 +18,7 @@
            setup_url = our callback, which records the installation
            (bound by install-state, config creator, or account match).
    USE  Installation tokens (1 h, RS256 App JWT exchange) power repo
-           listing, workflow install/dispatch and GHCR pulls — everything
+           listing, workflow installation and dispatch — everything
            the PAT used to.
 
    Never link github.com/apps/<slug> public pages: they 404 for apps that
@@ -182,9 +182,8 @@ export function buildManifest(userId: string, origin: string): Record<string, un
     callback_urls: [callback],
     setup_url: callback, // post-install redirect comes through the recorder
     public: false,
-    // Contents write: workflow install + dispatch · Actions write: builds ·
-    // Packages read: pull GHCR images (manifest values are read | write).
-    default_permissions: { contents: "write", actions: "write", packages: "read" },
+    // Contents and Actions write permissions install and dispatch build workflows.
+    default_permissions: { contents: "write", actions: "write" },
     default_events: [],
   };
 }
