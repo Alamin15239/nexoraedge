@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ensureSitesSchema } from "@/lib/sites-schema";
-import { appConfigured, buildManifest, createInstallState, getAppConfig, installFormHtml } from "@/lib/github-app";
+import { buildManifest, createInstallState, deleteStaleApp, getAppConfig, installFormHtml, isAppAlive } from "@/lib/github-app";
 
 export const dynamic = "force-dynamic";
 
@@ -18,16 +18,23 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   await ensureSitesSchema(db);
 
+  // Self-heal: if a stored app was deleted on GitHub, clear its stale
+  // credentials and run the creation flow fresh.
   const config = await getAppConfig(db);
-  if (config) {
-    // App exists — send the owner to its AUTHENTICATED settings page
-    // (github.com/settings/apps/<slug>), which always exists for the owner
-    // and has the "Install App" button. Public /apps/<slug> pages can 404 —
-    // never send users there.
-    return NextResponse.redirect(`https://github.com/settings/apps/${config.slug}`, 302);
+  if (config && !(await isAppAlive(db))) {
+    await deleteStaleApp(db);
   }
 
-  // First ever install: GitHub requires the manifest as a POSTed form field —
+  const live = config ? await getAppConfig(db) : null;
+  if (live) {
+    const state = await createInstallState(sessionUser.id);
+    return NextResponse.redirect(
+      `https://github.com/settings/apps/${live.slug}`,
+      302
+    );
+  }
+
+  // No (live) app: GitHub requires the manifest as a POSTed form field —
   // return the auto-submitting handoff page (Probot pattern).
   const manifest = buildManifest(sessionUser.id, req.nextUrl.origin);
   const state = await createInstallState(sessionUser.id);

@@ -64,6 +64,29 @@ export async function appConfigured(db: PrismaClient): Promise<boolean> {
   return (await getAppConfig(db)) !== null;
 }
 
+/** True when the stored credentials still authenticate against GitHub. */
+export async function isAppAlive(db: PrismaClient): Promise<boolean> {
+  const config = await getAppConfig(db);
+  if (!config) return false;
+  try {
+    const jwt = await appJwt(config);
+    const res = await fetch("https://api.github.com/app", {
+      headers: { Authorization: `Bearer ${jwt}`, Accept: GH_JSON, "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(15000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a dead app's credentials and installation bindings (self-heal). */
+export async function deleteStaleApp(db: PrismaClient): Promise<void> {
+  await db.githubAppConfig.deleteMany({});
+  await db.githubInstallation.deleteMany({});
+  tokenCache.clear();
+}
+
 /* ══════════════════ 2. CRYPTO: PEM → JWT ══════════════════ */
 
 function pemToDer(pem: string): { der: Uint8Array; isPkcs1: boolean } {
