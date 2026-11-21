@@ -47,6 +47,25 @@ function statusBadge(status: string) {
 export function Dashboard() {
   const { user, setView, scrollTo, setUser } = useApp();
   const [tab, setTab] = useState<Tab>("overview");
+
+  function navigateTab(next: Tab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.pathname = "/dashboard";
+    url.searchParams.set("tab", next);
+    window.history.pushState({}, "", `${url.pathname}${url.search}`);
+  }
+
+  useEffect(() => {
+    const syncTab = () => {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      const next = TABS.some((item) => item.id === requested) ? (requested as Tab) : "overview";
+      setTab(next);
+    };
+    syncTab();
+    window.addEventListener("popstate", syncTab);
+    return () => window.removeEventListener("popstate", syncTab);
+  }, []);
   const [services, setServices] = useState<ServiceItem[] | null>(null);
   const [invoices, setInvoices] = useState<InvoiceItem[] | null>(null);
 
@@ -99,7 +118,7 @@ export function Dashboard() {
           {TABS.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => navigateTab(t.id)}
               aria-current={tab === t.id ? "page" : undefined}
               className={cn(
                 "w-full flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer",
@@ -160,7 +179,7 @@ export function Dashboard() {
           {TABS.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => navigateTab(t.id)}
               className={cn(
                 "whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium cursor-pointer transition-colors",
                 tab === t.id ? "bg-white/10 text-foreground" : "text-muted-foreground"
@@ -184,7 +203,7 @@ export function Dashboard() {
               <Card className="border-white/10 bg-[#101624]">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
                   <CardTitle className="text-base">Recent services</CardTitle>
-                  <Button variant="ghost" size="sm" onClick={() => setTab("services")} className="text-violet-300 hover:text-violet-200 hover:bg-violet-500/10">
+                  <Button variant="ghost" size="sm" onClick={() => navigateTab("services")} className="text-violet-300 hover:text-violet-200 hover:bg-violet-500/10">
                     View all
                   </Button>
                 </CardHeader>
