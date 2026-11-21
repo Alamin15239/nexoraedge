@@ -1,6 +1,5 @@
 generator client {
   provider   = "prisma-client-js"
-  // Engine-less client (queryCompiler) — recommended for Cloudflare Workers.
   engineType = "client"
 }
 
@@ -81,19 +80,9 @@ model Site {
   branch    String   @default("main")
   fileCount Int      @default(0)
   totalSize Int      @default(0)
-  // ACTIVE | FAILED | BUILDING | IMAGE_READY | LIVE
+  // ACTIVE | FAILED | BUILDING
   status    String   @default("ACTIVE")
   lastError String?
-  // Container runtime (phase 2): STATIC sites are served from D1 files;
-  // CONTAINER sites run as ECS Fargate tasks with scale-to-zero.
-  // runtime:      STATIC | CONTAINER
-  // runtimeState: STOPPED | STARTING | RUNNING (CONTAINER only)
-  runtime       String    @default("STATIC")
-  runtimeState  String?
-  lastRequestAt DateTime?
-  awsTargetGroupArn String?
-  awsRuleArn        String?
-  awsTaskArn        String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -161,13 +150,9 @@ model Deployment {
   branch        String
   commitSha     String?
   commitMessage String?
-  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED | IMAGE_READY
+  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED
   status        String    @default("QUEUED")
   error         String?
-  // OCI container builds: reference + digest reported by the verified
-  // GitHub Actions callback (null for static deployments).
-  imageRef      String?
-  imageDigest   String?
   fileCount     Int       @default(0)
   totalSize     Int       @default(0)
   warnings      String    @default("")
