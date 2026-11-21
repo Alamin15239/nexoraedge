@@ -36,9 +36,6 @@ yarn-error.log*
 # vercel
 .vercel
 
-# cloudflare workers build output and local state
-/.open-next/
-/.wrangler/
 
 
 # typescript
@@ -74,5 +71,4 @@ db/*
 # SSH deploy keys (never commit private keys)
 /deploy-keys/id_*
 *.key
-.dev.vars
 tool-results/
