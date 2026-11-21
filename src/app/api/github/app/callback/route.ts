@@ -52,7 +52,8 @@ export async function GET(req: NextRequest) {
     return errorPage("GitHub did not send an installation id — was the app installed correctly?");
   }
 
-  const userId = (await verifyInstallState(state)) ?? (await configCreatorId(db));
+  const userId =
+    (await verifyInstallState(state)) ?? (await configCreatorId(db)) ?? (await matchUserByInstallationAccount(db, installationId));
   if (!userId) {
     // Cannot bind the installation to a user — send them to the dashboard.
     return NextResponse.redirect(new URL("/", req.url), 302);
@@ -77,4 +78,20 @@ export async function GET(req: NextRequest) {
 async function configCreatorId(db: ReturnType<typeof getDb>): Promise<string | null> {
   const config = await db.githubAppConfig.findFirst({ select: { createdBy: true } }).catch(() => null);
   return config?.createdBy ?? null;
+}
+
+/**
+ * Last-resort binding for stateless setup redirects: match the installation's
+ * account login against the GitHub account the user connected (GithubToken).
+ */
+async function matchUserByInstallationAccount(db: ReturnType<typeof getDb>, installationId: string): Promise<string | null> {
+  try {
+    const login = await getInstallationAccount(db, installationId);
+    if (!login) return null;
+    const tokens = await db.githubToken.findMany({ select: { userId: true, ghUser: true } });
+    const match = tokens.find((t) => t.ghUser.toLowerCase() === login.toLowerCase());
+    return match?.userId ?? null;
+  } catch {
+    return null;
+  }
 }
