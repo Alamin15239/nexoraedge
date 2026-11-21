@@ -1,5 +1,5 @@
 /* GitHub API client for the deploy pipeline (Workers-safe: plain fetch only).
-   Token precedence: per-user PAT stored in D1 → optional server-side
+   Token precedence: per-user PAT stored in the application database → optional server-side
    GITHUB_TOKEN runtime variable → anonymous (60 req/hour per IP).
 
    Never returns or logs token values. */
