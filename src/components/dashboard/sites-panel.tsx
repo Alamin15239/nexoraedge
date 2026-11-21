@@ -247,6 +247,13 @@ export function SitesPanel() {
     }
   }
 
+  function openDeployWizard() {
+    setView("deploy");
+    setSelectedRepo(null);
+    setRepos(null);
+    setRepoSearch("");
+    void loadRepos();
+  }
 
   async function disconnect() {
     await fetch("/api/github/connect", { method: "DELETE" });
@@ -551,7 +558,7 @@ export function SitesPanel() {
                   <Button variant="outline" onClick={() => redeploy({ siteId: deployment!.siteId })} className="border-white/15 hover:bg-white/5">
                     <RefreshCw className="h-4 w-4 mr-1.5" /> Redeploy
                   </Button>
-                  <Button variant="outline" onClick={() => { setView("deploy"); setSelectedRepo(null); setRepos(null); }} className="border-white/15 hover:bg-white/5">
+                  <Button variant="outline" onClick={openDeployWizard} className="border-white/15 hover:bg-white/5">
                     <Plus className="h-4 w-4 mr-1.5" /> New deployment
                   </Button>
                   {(() => {
@@ -798,7 +805,7 @@ export function SitesPanel() {
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Deployments</h2>
         <Button
-          onClick={() => { setView("deploy"); setSelectedRepo(null); }}
+          onClick={openDeployWizard}
           className="bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white border-0 font-semibold"
         >
           <Plus className="h-4 w-4 mr-1.5" /> New deployment
@@ -824,7 +831,7 @@ export function SitesPanel() {
                 Connect a Git repository and ship your first site — it goes live on NexoraEdge in seconds.
               </p>
               <Button
-                onClick={() => setView("deploy")}
+                onClick={openDeployWizard}
                 className="mt-5 bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white border-0 font-semibold"
               >
                 <Rocket className="h-4 w-4 mr-1.5" /> Deploy your first site
