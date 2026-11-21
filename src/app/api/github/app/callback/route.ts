@@ -53,6 +53,10 @@ export async function GET(req: NextRequest) {
   }
 
   const userId = (await verifyInstallState(state)) ?? (await configCreatorId(db));
+  if (!userId) {
+    // Cannot bind the installation to a user — send them to the dashboard.
+    return NextResponse.redirect(new URL("/", req.url), 302);
+  }
 
   try {
     const accountLogin = await getInstallationAccount(db, installationId);
