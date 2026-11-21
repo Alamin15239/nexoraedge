@@ -32,13 +32,17 @@ export async function GET(req: NextRequest) {
   await ensureSitesSchema(db);
 
   // Manifest-flow return: GitHub created the app and posts the credentials
-  // back as `code`. Exchange them, store the config, then return to the
-  // dashboard — the user clicks Install again, which now redirects to the
-  // (already-created) app's install page.
+  // back as `code`. Exchange them, store the config, then continue the
+  // STANDARD flow: straight to the install page to pick repositories
+  // (the setup callback records the installation when they click Install).
   if (code) {
     try {
-      await convertManifestCode(db, code, uid ?? undefined);
-      return NextResponse.redirect(new URL("/", req.url), 302);
+      const { slug } = await convertManifestCode(db, code, uid ?? undefined);
+      const installState = await createInstallState(uid ?? "");
+      return NextResponse.redirect(
+        `https://github.com/apps/${slug}/installations/new?state=${encodeURIComponent(installState)}`,
+        302
+      );
     } catch (error) {
       // Surface the real reason — this page is the fastest way to diagnose
       // setup problems, and Workers observability captures the console log.
