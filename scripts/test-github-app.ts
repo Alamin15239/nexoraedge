@@ -1,8 +1,8 @@
 /* Validation harness for the GitHub App integration — manifest-flow edition
    (run with bun):
-   1. appConfigured() — false until the app exists in D1
+   1. appConfigured() — false until the app exists in the database
    2. buildManifest() — pre-filled manifest shape (permissions, redirect+uid)
-   3. convertManifestCode() — exchanges the code, stores credentials in D1
+   3. convertManifestCode() — exchanges the code, stores credentials in the database
    4. PKCS#1 PEM → PKCS#8 → RS256 App JWT (signed + verified with the public key)
    5. installation tokens (fetched once, then cached)
    6. install-state HMAC (valid / tampered)
@@ -146,7 +146,7 @@ await check("handoff form POSTs the manifest to GitHub with the CSRF state", () 
 
 /* ---------- 3. conversion ---------- */
 console.log("3. convertManifestCode()");
-await check("exchanges the code and stores credentials in D1", async () => {
+await check("exchanges the code and stores credentials in the database", async () => {
   const { slug } = await convertManifestCode(db, "good-code", "user_abc");
   if (slug !== APP.slug) throw new Error(slug);
   const config = await getAppConfig(db);
