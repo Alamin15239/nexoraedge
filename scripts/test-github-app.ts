@@ -120,7 +120,7 @@ await check("pre-fills name, permissions, callback + uid-bound redirect", () => 
   const manifest = buildManifest("user_abc", "https://nexoraedge.digital");
   const redirectUrl = manifest.redirect_url as string;
   const json = JSON.stringify(manifest);
-  if (manifest.name !== "NexoraEdge") throw new Error("name");
+  if (!String(manifest.name).startsWith("NexoraEdge-")) throw new Error("name");
   if (!redirectUrl.includes("/api/github/app/callback?uid=user_abc")) throw new Error(redirectUrl);
   if (!json.includes('"contents":"write"')) throw new Error("contents permission");
   if (!json.includes('"actions":"write"')) throw new Error("actions permission");

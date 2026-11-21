@@ -238,7 +238,10 @@ export async function getInstallationAccount(db: PrismaClient, installationId: s
 export function buildManifest(userId: string, origin: string): Record<string, unknown> {
   const callback = `${origin}/api/github/app/callback`;
   return {
-    name: "NexoraEdge",
+    // GitHub App names are globally unique — a short random suffix avoids
+    // collisions with other accounts' apps. The user can still edit the name
+    // on the creation page.
+    name: `NexoraEdge-${Math.random().toString(36).slice(2, 6)}`,
     url: origin,
     hook_attributes: { url: callback, active: false },
     redirect_url: `${callback}?uid=${encodeURIComponent(userId)}`,
