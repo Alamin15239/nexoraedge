@@ -54,7 +54,13 @@ export const useApp = create<AppState>((set) => ({
 
   setUser: (u) => set({ user: u }),
   setAuthLoading: (b) => set({ authLoading: b }),
-  setView: (v) => set({ view: v, pendingScroll: null }),
+  setView: (v) => {
+    if (typeof window !== "undefined") {
+      const path = v === "home" ? "/" : v === "admin" ? "/admin" : "/dashboard";
+      if (window.location.pathname !== path) window.history.pushState({}, "", path);
+    }
+    set({ view: v, pendingScroll: null });
+  },
   openAuth: (mode) => set({ authOpen: true, authMode: mode ?? "signin" }),
   closeAuth: () => set({ authOpen: false }),
   setAuthMode: (m) => set({ authMode: m }),

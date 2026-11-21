@@ -12,6 +12,18 @@ import type { SafeUser } from "@/lib/types";
 export default function Home() {
   const { view, authLoading, setUser, pendingScroll, clearPendingScroll } = useApp();
 
+  // Keep the visible app section aligned with a real, refreshable URL.
+  useEffect(() => {
+    const syncRoute = () => {
+      const path = window.location.pathname.replace(/\/+$/, "") || "/";
+      const nextView = path === "/dashboard" ? "dashboard" : path === "/admin" ? "admin" : "home";
+      useApp.getState().setView(nextView);
+    };
+    syncRoute();
+    window.addEventListener("popstate", syncRoute);
+    return () => window.removeEventListener("popstate", syncRoute);
+  }, []);
+
   // Restore session on first load
   useEffect(() => {
     fetch("/api/auth/me")
