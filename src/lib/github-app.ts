@@ -11,7 +11,7 @@
            GitHub redirects back to redirect_url with a temporary `code`.
    EXCHANGE  The callback exchanges that code at
            POST /app-manifests/{code}/conversions and receives the full
-           credentials (App ID, slug, private key) — stored in D1.
+           credentials (App ID, slug, private key) — stored in the application database.
    INSTALL  The user opens the app's page on GitHub (owner settings —
            github.com/settings/apps/<slug>) and clicks "Install App",
            choosing repositories. GitHub then redirects to the app's
@@ -52,7 +52,7 @@ export interface GhRepo {
 const USER_AGENT = "NexoraEdge-Deploy";
 const GH_JSON = "application/vnd.github+json";
 
-/* ══════════════════ 1. CONFIG (D1 singleton) ══════════════════ */
+/* ══════════════════ 1. CONFIG (database singleton) ══════════════════ */
 
 export async function getAppConfig(db: PrismaClient): Promise<GithubAppConfig | null> {
   const row = await db.githubAppConfig.findFirst().catch(() => null);
@@ -144,7 +144,7 @@ async function appSigningKey(config: GithubAppConfig): Promise<CryptoKey> {
 }
 
 /** RS256 App JWT (iss = app id, ~8 min validity) — cached per isolate.
-    RSA signing is CPU-heavy (Workers free plan caps at 10 ms CPU/request),
+    RSA signing is CPU-heavy (serverless runtimes may impose strict CPU limits),
     so we sign once per ~8 minutes and reuse the token for every call. */
 let cachedJwt: { jwt: string; expiresAt: number } | null = null;
 
