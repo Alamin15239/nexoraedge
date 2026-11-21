@@ -43,7 +43,10 @@ export async function GET(req: NextRequest) {
         302
       );
     } catch (error) {
-      const message = error instanceof GithubAppError ? error.message : "Could not create the GitHub App.";
+      // Surface the real reason — this page is the fastest way to diagnose
+      // setup problems, and Workers observability captures the console log.
+      console.error("github app manifest conversion failed:", error);
+      const message = error instanceof Error ? error.message : "Could not create the GitHub App.";
       return errorPage(message);
     }
   }
