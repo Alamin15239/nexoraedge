@@ -143,8 +143,13 @@ async function appSigningKey(config: GithubAppConfig): Promise<CryptoKey> {
   return key;
 }
 
-/** RS256 App JWT (iss = app id, ~8 min validity). */
+/** RS256 App JWT (iss = app id, ~8 min validity) — cached per isolate.
+    RSA signing is CPU-heavy (Workers free plan caps at 10 ms CPU/request),
+    so we sign once per ~8 minutes and reuse the token for every call. */
+let cachedJwt: { jwt: string; expiresAt: number } | null = null;
+
 export async function appJwt(config: GithubAppConfig): Promise<string> {
+  if (cachedJwt && Date.now() < cachedJwt.expiresAt) return cachedJwt.jwt;
   const key = await appSigningKey(config);
   const now = Math.floor(Date.now() / 1000);
   const signingInput = `${b64urlJson({ alg: "RS256", typ: "JWT" })}.${b64urlJson({ iat: now - 60, exp: now + 480, iss: config.appId })}`;
@@ -153,7 +158,9 @@ export async function appJwt(config: GithubAppConfig): Promise<string> {
     key,
     new TextEncoder().encode(signingInput) as unknown as ArrayBuffer
   );
-  return `${signingInput}.${b64urlBytes(new Uint8Array(signature))}`;
+  const jwt = `${signingInput}.${b64urlBytes(new Uint8Array(signature))}`;
+  cachedJwt = { jwt, expiresAt: Date.now() + 7.5 * 60 * 1000 };
+  return jwt;
 }
 
 function b64urlJson(value: unknown): string {
