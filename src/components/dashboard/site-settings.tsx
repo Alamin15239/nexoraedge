@@ -96,7 +96,7 @@ function DnsInstructions({ d }: { d: SiteDomainItem }) {
     <div className="mt-3 space-y-2 rounded-xl border border-white/10 bg-[#0a0f1c] p-3">
       <p className="text-xs text-muted-foreground flex items-center gap-1.5">
         <Globe2 className="h-3 w-3 text-cyan-400" />
-        At your DNS provider (Namecheap, GoDaddy, Cloudflare…), create <span className="text-foreground font-medium">one</span> of:
+        At your DNS provider (Namecheap, GoDaddy, or another provider), create <span className="text-foreground font-medium">one</span> of:
       </p>
       <RecordRow type="CNAME" name={isApex ? `${d.domain} (ALIAS/ANAME if CNAME is blocked)` : d.domain} value={CNAME_TARGET} />
       <RecordRow type="TXT" name={txtRecordName(d.domain)} value={txtRecordValue(d.verificationToken)} />
