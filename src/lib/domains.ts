@@ -6,8 +6,8 @@
    - TXT    _nexora-verify.<domain> = nexora-verify=<token>  (apex domains,
      where CNAME is not allowed by most DNS providers)
 
-   DNS is resolved through DoH (Cloudflare, fallback Google) — no UDP sockets
-   on Workers, just fetches. Statuses:
+   DNS is resolved through Google's DNS-over-HTTPS endpoint using fetch, which works
+   in serverless runtimes without opening UDP sockets. Statuses:
    PENDING → VERIFIED (records resolve) → ACTIVE (real traffic was served).
    FAILED = records used to verify but no longer do. */
 
@@ -25,7 +25,7 @@ export function reservedDomainProblem(domain: string): string | null {
   if (host === "nexoraedge.digital" || host.endsWith(".nexoraedge.digital")) {
     return "nexoraedge.digital hostnames belong to the platform — use your own domain";
   }
-  if (host.endsWith(".workers.dev") || host.endsWith(".pages.dev") || host.endsWith(".localhost")) {
+  if (host.endsWith(".localhost")) {
     return "This hostname is reserved — use a domain you own";
   }
   return null;
@@ -77,7 +77,6 @@ async function dohQuery(
   type: "CNAME" | "TXT"
 ): Promise<DohAnswer[] | null> {
   const resolvers = [
-    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`,
     `https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`,
   ];
   for (const url of resolvers) {
