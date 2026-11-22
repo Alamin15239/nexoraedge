@@ -319,6 +319,15 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
 
   // 3. Marker line — the poll-driven state machine reads its timestamp.
   await deployLog(ctx, "step", `${DISPATCH_MARKER} at ${new Date().toISOString()} on commit ${commitSha.slice(0, 7)}`);
+  const current = await ctx.db.deployment.findUnique({
+    where: { id: deploymentId },
+    select: { status: true },
+  });
+  if (current?.status === "CANCELED") {
+    // Cancellation may arrive while the dispatch request is in flight.
+    await cancelRemoteBuild(ctx.db, deploymentId, token);
+    return;
+  }
   await deployLog(ctx, "info", `Build queued on GitHub Actions (${owner}/${repo}@${branch}, framework: ${plan.frameworkKey}). NexoraEdge polls the run automatically — keep this page open to watch it live.`);
 }
 
