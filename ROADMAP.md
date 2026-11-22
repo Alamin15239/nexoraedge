@@ -11,13 +11,22 @@ Nexora is a provider-neutral hosting control panel. Customers manage websites, d
 - **Provider boundaries:** keep provider credentials server-side and expose a stable internal hosting-provider interface.
 - **Provider scope:** keep integrations limited to the selected application-hosting platform and isolate provider-specific behavior behind internal services.
 
+## Current verified status (2026-11-22)
+
+- AWS- and Cloudflare-specific application code and configuration have been removed from the audited application/deployment surfaces.
+- `package-lock.json` is committed on `main`; GitHub Actions clean install and focused credential/workflow security tests pass.
+- Vercel production deployment for commit `472d5e9f8e14fdef0ef8d2808de6163144137307` is `READY` on `nexoraedge.digital`.
+- The production build verified Prisma migration history and reported no pending migrations; no destructive database operation was run.
+- Remote builds remain blocked when site environment variables are configured until secure secret delivery is implemented and tested.
+- Paid checkout/payment activation is intentionally on hold; do not enable or alter it as part of unrelated work.
+
 ## Delivery phases
 
 ### 1. Restore a reliable Vercel deployment
 - Fix unavailable npm dependency versions and keep package metadata consistent.
 - Verify Vercel build logs, Node.js runtime, and the Next.js build.
-- Add a reproducible dependency lockfile after the dependency set is validated.
-- Confirm a successful deployment before treating the app as launchable.
+- Add a reproducible dependency lockfile after the dependency set is validated. **Done:** `package-lock.json` committed and CI runs `npm ci` with the repository's peer-dependency resolution mode.
+- Confirm a successful deployment before treating the app as launchable. **Done:** production deployment is READY; application smoke checks remain outstanding.
 
 **Exit criteria:** production deployment reaches READY; application smoke checks pass.
 
@@ -74,11 +83,12 @@ Nexora is a provider-neutral hosting control panel. Customers manage websites, d
 
 ## Immediate execution queue
 
-1. Resolve the current npm install failure in Vercel.
-2. Run a full dependency/build audit and add a lockfile.
-3. Audit Prisma schema, migrations, and PostgreSQL-dependent application code.
-4. Verify provider-neutral application boundaries and remove obsolete infrastructure assumptions.
-5. Implement and test the Vercel deployment lifecycle in Nexora's customer panel.
+1. Run production smoke checks for registration, sign-in, account access, site creation, and deployment status.
+2. Audit Prisma schema, migrations, tenant isolation, and PostgreSQL-dependent application code without destructive database changes.
+3. Implement and test the Vercel deployment lifecycle in Nexora's customer panel, including status reconciliation, cancellation, previews, domains, and rollback.
+4. Design and test secure, short-lived remote-build environment-variable delivery; keep builds with configured variables blocked until complete.
+5. Verify email verification and password-reset delivery once a supported email provider is configured.
+6. Keep paid checkout and payment activation on hold until explicitly resumed and a real payment-verification flow is implemented.
 
 ## Working rules
 
