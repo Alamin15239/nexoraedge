@@ -521,6 +521,12 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
     return;
   }
 
+  // The broker releases environment values only to this exact run id.
+  await db.remoteBuildSecret.updateMany({
+    where: { deploymentId, runId: null },
+    data: { runId: BigInt(run.id) },
+  });
+
   if (run.status === "completed") {
     if (run.conclusion === "success") {
       await finishRemoteSuccess(db, ctx, deployment, run.id, token);
