@@ -124,7 +124,7 @@ jobs:
               -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \\
               -H "Authorization: Bearer $OIDC_TOKEN" \\
               -H "Content-Type: application/json" \\
-              --data "{\"deploymentId\":\"$NEXORA_DEPLOYMENT_ID\"}" || true)
+              --data "{\\"deploymentId\\":\\"$NEXORA_DEPLOYMENT_ID\\"}" || true)
             if [ "$HTTP_STATUS" = "200" ]; then break; fi
             if [ "$HTTP_STATUS" != "425" ] && [ -n "$HTTP_STATUS" ] && [ "$HTTP_STATUS" != "000" ]; then
               echo "::error::NexoraEdge refused the deployment environment (HTTP $HTTP_STATUS)"
