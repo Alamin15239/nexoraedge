@@ -19,7 +19,7 @@ function requiredEnv(name: string): string {
   if (!value) {
     if (name === "RESEND_FROM_EMAIL") {
       throw new EmailDeliveryError(
-        'The RESEND_FROM_EMAIL variable is not set in the server environment (.env on the EC2 host). Add it as "NexoraEdge <noreply@nexoraedge.digital>" (the domain must be verified in Resend first).'
+        'The RESEND_FROM_EMAIL variable is not set in the Vercel project environment. Set it to "NexoraEdge <noreply@nexoraedge.digital>" after verifying the sending domain in Resend.'
       );
     }
     if (name === "RESEND_API_KEY") {
