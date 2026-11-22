@@ -15,14 +15,18 @@ export async function POST(req: NextRequest) {
     if (!record || record.purpose !== "EMAIL_VERIFICATION") {
       return NextResponse.json({ error: "This verification link is invalid or expired." }, { status: 400 });
     }
-    const consumed = await db.authToken.deleteMany({
-      where: { id: record.id, purpose: "EMAIL_VERIFICATION", expiresAt: { gt: new Date() } },
+    const verified = await db.$transaction(async (tx) => {
+      const consumed = await tx.authToken.deleteMany({
+        where: { id: record.id, purpose: "EMAIL_VERIFICATION", expiresAt: { gt: new Date() } },
+      });
+      if (consumed.count !== 1) return false;
+      await tx.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } });
+      await tx.authToken.deleteMany({ where: { userId: record.userId, purpose: "EMAIL_VERIFICATION" } });
+      return true;
     });
-    if (consumed.count !== 1) {
+    if (!verified) {
       return NextResponse.json({ error: "This verification link is invalid or expired." }, { status: 400 });
     }
-    await db.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } });
-    await db.authToken.deleteMany({ where: { userId: record.userId, purpose: "EMAIL_VERIFICATION" } });
     return NextResponse.json({ verified: true, message: "Your email is verified. You can now sign in." });
   } catch (error) {
     console.error("email verification failed", error);
