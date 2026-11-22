@@ -16,7 +16,7 @@ if (!directUrl) {
 }
 
 const expectedMigration = "20261122000000_init";
-const expectedTables = [
+const requiredBaselineTables = [
   "User",
   "AuthToken",
   "Order",
@@ -44,44 +44,51 @@ const publicObjects = await sql`
   ORDER BY c.relkind, c.relname
 `;
 
-if (migrationTable[0]?.exists) {
+if (!migrationTable[0]?.exists) {
+  if (publicObjects.length > 0) {
+    const names = publicObjects.map((object) => object.name).join(", ");
+    throw new Error(
+      `[db] Public schema is not empty (${names}) and has no Prisma migration history. Refusing to migrate.`
+    );
+  }
+  console.log("[db] Read-only preflight passed: public schema is empty.");
+} else {
   const history = await sql`
     SELECT migration_name, finished_at, rolled_back_at
     FROM public._prisma_migrations
     ORDER BY started_at
   `;
-  const actualTables = publicObjects
-    .filter((object) => object.kind === "r" || object.kind === "p")
-    .map((object) => object.name)
-    .filter((name) => name !== "_prisma_migrations")
-    .sort();
-  const expected = [...expectedTables].sort();
-  const alreadyApplied =
-    history.length === 1 &&
-    history[0].migration_name === expectedMigration &&
-    history[0].finished_at !== null &&
-    history[0].rolled_back_at === null &&
-    JSON.stringify(actualTables) === JSON.stringify(expected);
+  const initialMigration = history.find(
+    (migration) => migration.migration_name === expectedMigration
+  );
+  const unfinishedMigrations = history.filter(
+    (migration) => migration.finished_at === null || migration.rolled_back_at !== null
+  );
+  const actualTables = new Set(
+    publicObjects
+      .filter((object) => object.kind === "r" || object.kind === "p")
+      .map((object) => object.name)
+  );
+  const missingBaselineTables = requiredBaselineTables.filter(
+    (table) => !actualTables.has(table)
+  );
 
-  if (alreadyApplied) {
-    console.log("[db] Initial Prisma migration is already applied; skipping.");
-    process.exit(0);
+  if (
+    !initialMigration ||
+    initialMigration.finished_at === null ||
+    initialMigration.rolled_back_at !== null ||
+    unfinishedMigrations.length > 0 ||
+    missingBaselineTables.length > 0
+  ) {
+    throw new Error(
+      "[db] Existing Prisma migration history or baseline schema is incomplete or unexpected. Refusing to modify it."
+    );
   }
 
-  throw new Error(
-    "[db] Existing public schema or migration history is not the expected NexoraEdge baseline. Refusing to modify it."
-  );
+  console.log("[db] Existing Prisma migration history and baseline schema verified.");
 }
 
-if (publicObjects.length > 0) {
-  const names = publicObjects.map((object) => object.name).join(", ");
-  throw new Error(
-    `[db] Public schema is not empty (${names}). Refusing to run the initial migration.`
-  );
-}
-
-console.log("[db] Read-only preflight passed: public schema is empty.");
-console.log("[db] Applying the initial Prisma migration with DATABASE_URL_UNPOOLED.");
+console.log("[db] Applying pending Prisma migrations with DATABASE_URL_UNPOOLED.");
 
 const prismaCli = fileURLToPath(
   new URL("../node_modules/prisma/build/index.js", import.meta.url)
@@ -99,4 +106,4 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 
-console.log("[db] Production Prisma migration completed.");
+console.log("[db] Production Prisma migrations completed.");
