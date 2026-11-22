@@ -70,7 +70,12 @@ export async function POST(req: NextRequest) {
     }
     environment = {};
     for (const [key, value] of Object.entries(decoded)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string") {
+      if (
+        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
+        /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) ||
+        key === "NODE_OPTIONS" ||
+        typeof value !== "string"
+      ) {
         throw new Error("Invalid environment entry");
       }
       environment[key] = value;
