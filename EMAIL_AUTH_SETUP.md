@@ -14,18 +14,20 @@ Configure these for Production, Preview, and Development as appropriate:
 - `DATABASE_URL`: PostgreSQL connection string. Use the provider's pooled connection URL for serverless application traffic. Keep credentials private.
 - `AUTH_SECRET`: long random secret used to sign session cookies.
 
-Optional email delivery:
+Required for account activation and password recovery:
 
-- `RESEND_API_KEY`
-- `RESEND_FROM_EMAIL`: a sender address verified by your email provider.
+- `RESEND_API_KEY`: a server-side Resend API key.
+- `RESEND_FROM_EMAIL`: a sender address on a domain verified by Resend, for example `NexoraEdge <noreply@nexoraedge.digital>`.
+
+Without both variables, registration can create an unverified account but cannot deliver the verification link; password recovery is also unavailable. Add both as encrypted Vercel environment variables for Production, Preview, and Development as needed. Never expose them to browser code or commit them to GitHub.
 
 ## Provision and migrate the database
 
 1. Create a managed PostgreSQL database (for example, Neon, Supabase, or another PostgreSQL provider).
 2. Add its pooled connection URL as `DATABASE_URL` in Vercel.
-3. Run `npm run db:migrate:deploy` against that database before sending production traffic.
+3. The production Vercel build runs the guarded Prisma migration script against `DATABASE_URL_UNPOOLED`; confirm the build log reports a successful migration check before sending production traffic.
 4. Generate a strong `AUTH_SECRET` and configure it in Vercel.
-5. Redeploy after the environment variables and migration are ready.
+5. Add the Resend variables above, then redeploy. Test verification and password reset using a non-owner test account.
 
 For local development, copy `.env.example` to `.env.local`, set a PostgreSQL URL, then run `npm install`, `npm run db:migrate`, and `npm run dev`.
 
