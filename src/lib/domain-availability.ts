@@ -1,14 +1,9 @@
-/* Real domain availability checks for the Workers runtime.
-   Layer 1: RDAP against the authoritative registry, endpoints resolved via the
-            IANA bootstrap file (https://data.iana.org/rdap/dns.json, cached
-            per isolate). Bypasses rdap.org entirely — rdap.org is itself a
-            Cloudflare-proxied zone, and Workers cannot fetch foreign
-            Cloudflare-proxied hostnames, which made every rdap.org call fail
-            inside the Workers runtime.
-   Layer 2: rdap.org bootstrap service as a secondary (covers TLDs missing
-            from the IANA file; works outside Workers and for unproxied runs).
-   Layer 3: DNS-over-HTTPS (Cloudflare) as confirmation and last-resort
-            fallback. All network calls are plain fetch — Workers-safe. */
+/* Real domain availability checks for serverless runtimes.
+   Layer 1: RDAP against authoritative registries, discovered through the IANA
+            bootstrap file and cached per runtime instance.
+   Layer 2: rdap.org as a secondary bootstrap for TLDs missing from IANA.
+   Layer 3: Google's DNS-over-HTTPS endpoint for confirmation and fallback.
+   All network calls use fetch and do not require direct DNS socket access. */
 
 export type AvailabilityStatus = "available" | "taken" | "unknown";
 export type AvailabilityVia = "rdap" | "dns" | "rdap+dns";
@@ -95,8 +90,7 @@ async function rdapStatus(domain: string, tld: string): Promise<RdapVerdict> {
   }
 
   // Secondary: rdap.org bootstrap service (redirects to the registry).
-  // Single attempt with a short leash — in Workers this host is usually
-  // unreachable (Cloudflare-proxied), so don't burn time retrying it.
+  // Use a single attempt with a short timeout to keep availability checks bounded.
   const viaRdapOrg = await rdapQuery(`https://rdap.org/domain/${encodeURIComponent(domain)}`, 8000, 1);
   if (viaRdapOrg !== "error") return viaRdapOrg;
 
@@ -106,11 +100,11 @@ async function rdapStatus(domain: string, tld: string): Promise<RdapVerdict> {
   return "error";
 }
 
-/** NS lookup via Cloudflare DNS-over-HTTPS. */
+/** NS lookup via Google's DNS-over-HTTPS endpoint. */
 async function dnsHasNS(domain: string): Promise<"yes" | "nxdomain" | "unknown"> {
   try {
     const res = await fetchWithTimeout(
-      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=NS`,
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=NS`,
       { headers: { accept: "application/dns-json" } },
       6000
     );
