@@ -153,6 +153,7 @@ model Deployment {
   finishedAt    DateTime?
   site          Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
   logs          DeploymentLog[]
+  remoteBuildSecret RemoteBuildSecret?
   @@index([userId])
   @@index([siteId])
 }
@@ -165,6 +166,21 @@ model DeploymentLog {
   createdAt    DateTime   @default(now())
   deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
   @@index([deploymentId])
+}
+
+model RemoteBuildSecret {
+  id              String     @id @default(cuid())
+  deploymentId    String     @unique
+  owner           String
+  repo            String
+  branch          String
+  commitSha       String
+  encryptedPayload String
+  expiresAt       DateTime
+  createdAt       DateTime   @default(now())
+  deployment      Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 model GithubToken {
