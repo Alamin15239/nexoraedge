@@ -1,6 +1,6 @@
 /**
  * Runtime environment variables — plain process.env reads
- * (.env on the AWS EC2 server, matching keys for local development).
+ * (.env for local development and configured platform environment variables).
  */
 export function getRuntimeEnv(name: string): string | undefined {
   const value = process.env[name];
