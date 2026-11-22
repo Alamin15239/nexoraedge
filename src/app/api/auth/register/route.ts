@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
-import { issueAuthEmailToken, EmailDeliveryError } from "@/lib/email";
+import { issueAuthEmailToken } from "@/lib/email";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 
 const schema = z.object({
@@ -32,12 +32,10 @@ export async function POST(req: NextRequest) {
       await issueAuthEmailToken(db, user, "EMAIL_VERIFICATION", req.nextUrl.origin);
     } catch (error) {
       console.error("registration verification email failed", error);
-      const detail = error instanceof EmailDeliveryError ? error.detail : undefined;
       return NextResponse.json({
         verificationRequired: true,
         code: "EMAIL_VERIFICATION_PENDING",
         error: "Your account was created, but the verification email could not be sent. Use Resend verification to try again.",
-        detail,
       }, { status: 503 });
     }
 
