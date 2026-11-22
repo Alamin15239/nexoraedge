@@ -57,6 +57,12 @@ export async function POST(req: NextRequest) {
   if (!secret || secret.expiresAt.getTime() <= Date.now()) {
     return NextResponse.json({ error: "No active environment bundle for this deployment" }, { status: 404 });
   }
+  if (secret.runId === null) {
+    return NextResponse.json(
+      { error: "Waiting for NexoraEdge to bind this workflow run" },
+      { status: 425, headers: { "Retry-After": "2", "Cache-Control": "no-store" } }
+    );
+  }
 
   if (!matchesRemoteBuildIdentity(claims, secret)) {
     return NextResponse.json({ error: "GitHub Actions identity does not match this deployment" }, { status: 403 });
