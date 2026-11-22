@@ -24,7 +24,7 @@ if (!yaml.includes("/api/internal/remote-build-secrets")) throw new Error("one-t
 if (yaml.includes("GITHUB_ENV")) throw new Error("build secrets must not be exported to every later workflow step");
 if (!steps.includes("Install dependencies in isolated container")) throw new Error("dependency installation must be isolated from OIDC credentials");
 if (!yaml.includes("node:20-bookworm")) throw new Error("isolated Node build container is missing");
-if (!yaml.includes("unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN")) {
+if (!yaml.includes("delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL") || !yaml.includes("delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN")) {
   throw new Error("GitHub OIDC credentials must not enter the customer build container");
 }
 if (!yaml.includes('args.push("--env", key + "=" + String(value))')) throw new Error("build environment must be passed only to the isolated container");
