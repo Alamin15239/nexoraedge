@@ -72,7 +72,7 @@ export async function sendResendEmail(input: {
       /only send testing emails|restricted/i.test(upstream)
     ) {
       upstream =
-        "Resend can only send testing emails to your own account address until the sending domain is verified. Verify nexoraedge.digital in Resend (Domains → add → copy the DNS records into Cloudflare → Verify), make sure RESEND_FROM_EMAIL uses @nexoraedge.digital, and redeploy.";
+        "Resend can only send testing emails to your own account address until the sending domain is verified. Verify nexoraedge.digital in Resend using the DNS records at your domain provider, make sure RESEND_FROM_EMAIL uses @nexoraedge.digital, and redeploy.";
     }
 
     throw new EmailDeliveryError(upstream);
