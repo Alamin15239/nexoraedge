@@ -17,9 +17,19 @@ export function siteNotFound(siteName?: string): Response {
 
 /** Serve a file path (or index.html / 404.html fallbacks) from a site. */
 export async function serveSiteFiles(db: Db, siteId: string, parts: (string | undefined)[], siteName?: string): Promise<Response> {
-  const segments = (parts.filter(Boolean) as string[])
-    .map((p) => decodeURIComponent(p))
-    .filter((p) => p && p !== "." && p !== "..");
+  // Next.js route params are already decoded. Do not decode a second time:
+  // that can throw on literal percent characters or turn encoded separators
+  // into path traversal. Reject separators and dot segments at this boundary.
+  const segments = (parts.filter(Boolean) as string[]);
+  if (segments.some((part) =>
+    part === "." ||
+    part === ".." ||
+    part.includes("/") ||
+    part.includes("\\") ||
+    part.includes("\0")
+  )) {
+    return siteNotFound(siteName);
+  }
 
   const candidates: string[] = [];
   if (segments.length === 0) {
