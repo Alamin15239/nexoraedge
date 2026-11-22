@@ -155,24 +155,42 @@ jobs:
           set -euo pipefail
           CMD="\${{ github.event.inputs.build_command }}"
           ENV_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
-          trap 'rm -f "$ENV_FILE"' EXIT
-          # The OIDC token is needed only by the trusted exchange step above.
-          # Never pass runner identity credentials into the customer build container.
-          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN GITHUB_TOKEN GH_TOKEN || true
-          if [ -f "$ENV_FILE" ]; then
-            docker run --rm --user "$(id -u):$(id -g)" \
-              --env-file "$ENV_FILE" \
-              -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
-              -e NEXT_TELEMETRY_DISABLED=1 -e CI=true \
-              -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
-              node:20-bookworm bash -c "$CMD"
-          else
-            docker run --rm --user "$(id -u):$(id -g)" \
-              -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
-              -e NEXT_TELEMETRY_DISABLED=1 -e CI=true \
-              -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
-              node:20-bookworm bash -c "$CMD"
-          fi
+          node - "$ENV_FILE" "$CMD" <<'NODE'
+          const fs = require("fs");
+          const { spawnSync } = require("child_process");
+          const file = process.argv[2];
+          const command = process.argv[3] || "npm run build";
+          let environment = {};
+          if (fs.existsSync(file)) {
+            environment = JSON.parse(fs.readFileSync(file, "utf8")).environment || {};
+            fs.rmSync(file, { force: true });
+          }
+          const args = [
+            "run", "--rm",
+            "--user", process.getuid() + ":" + process.getgid(),
+            "-v", process.env.GITHUB_WORKSPACE + ":/workspace",
+            "-w", "/workspace",
+          ];
+          for (const [key, value] of Object.entries(environment)) {
+            args.push("--env", key + "=" + String(value));
+          }
+          args.push(
+            "--env", "HOME=/tmp",
+            "--env", "npm_config_cache=/tmp/.npm",
+            "--env", "NEXT_TELEMETRY_DISABLED=1",
+            "--env", "CI=true",
+            "node:20-bookworm",
+            "bash", "-c", command
+          );
+          const runnerEnv = { ...process.env };
+          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
+          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+          delete runnerEnv.GITHUB_TOKEN;
+          delete runnerEnv.GH_TOKEN;
+          const result = spawnSync("docker", args, { stdio: "inherit", env: runnerEnv });
+          if (result.error) throw result.error;
+          process.exit(result.status ?? 1);
+          NODE
       - name: Resolve output directory
         id: out
         run: |
