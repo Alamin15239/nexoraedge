@@ -7,6 +7,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { getAppInstallationTokenForUser } from "@/lib/github-app";
+import { decryptSecret } from "@/lib/secrets";
 
 const GH_API = "https://api.github.com";
 
@@ -100,7 +101,7 @@ export async function getUserToken(db: PrismaClient, userId: string): Promise<st
     // PAT (if any) still works.
   }
   const row = await db.githubToken.findUnique({ where: { userId } }).catch(() => null);
-  return row?.token ?? null;
+  return row?.token ? decryptSecret(row.token) : null;
 }
 
 /** Validate a token via GET /user and return the account it belongs to. */
