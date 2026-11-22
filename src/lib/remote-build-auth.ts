@@ -9,6 +9,8 @@ export interface GitHubActionsOidcClaims {
   repository?: unknown;
   ref?: unknown;
   sha?: unknown;
+  workflow_sha?: unknown;
+  ref_type?: unknown;
   workflow_ref?: unknown;
   workflow?: unknown;
   event_name?: unknown;
@@ -32,6 +34,8 @@ export function matchesRemoteBuildIdentity(
     claims.repository.toLowerCase() === `${expected.owner}/${expected.repo}`.toLowerCase() &&
     claims.ref === expectedRef &&
     claims.sha === expected.commitSha &&
+    claims.workflow_sha === expected.commitSha &&
+    claims.ref_type === "branch" &&
     claims.workflow_ref === expectedWorkflowRef &&
     claims.workflow === "NexoraEdge Build" &&
     claims.event_name === "workflow_dispatch" &&
