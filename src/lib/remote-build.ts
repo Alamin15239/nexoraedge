@@ -116,18 +116,18 @@ jobs:
             -o "$RESPONSE_FILE"
           node - "$RESPONSE_FILE" <<'NODE'
           const fs = require("fs");
-          const crypto = require("crypto");
           const payload = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
           const env = payload.environment;
           if (!env || typeof env !== "object" || Array.isArray(env)) throw new Error("Invalid environment response");
           for (const [key, raw] of Object.entries(env)) {
-            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error("Invalid environment key");
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) || key === "NODE_OPTIONS") {
+              throw new Error("Invalid or reserved environment key");
+            }
             const value = String(raw);
-            const escaped = value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-            process.stdout.write("::add-mask::" + escaped + "\n");
-            const delimiter = "NEXORA_" + crypto.randomBytes(16).toString("hex");
-            fs.appendFileSync(process.env.GITHUB_ENV, key + "<<" + delimiter + "\n" + value + "\n" + delimiter + "\n");
+            const escaped = value.replace(/%/g, "%25").replace(/\\r/g, "%0D").replace(/\\n/g, "%0A");
+            process.stdout.write("::add-mask::" + escaped + "\\n");
           }
+          fs.writeFileSync(process.argv[2], JSON.stringify({ environment: env }), { mode: 0o600 });
           NODE
       - name: Build
         env:
@@ -135,7 +135,24 @@ jobs:
           CI: "true"
         run: |
           CMD="\${{ github.event.inputs.build_command }}"
-          if [ -n "$CMD" ]; then
+          ENV_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
+          if [ -f "$ENV_FILE" ]; then
+            node - "$ENV_FILE" "$CMD" <<'NODE'
+            const fs = require("fs");
+            const { spawnSync } = require("child_process");
+            const file = process.argv[2];
+            const command = process.argv[3];
+            const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+            const result = spawnSync(command, {
+              shell: true,
+              stdio: "inherit",
+              env: { ...process.env, ...payload.environment },
+            });
+            fs.rmSync(file, { force: true });
+            if (result.error) throw result.error;
+            process.exit(result.status ?? 1);
+            NODE
+          elif [ -n "$CMD" ]; then
             echo "NexoraEdge build command: $CMD"
             eval "$CMD"
           else
