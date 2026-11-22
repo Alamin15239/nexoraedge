@@ -153,9 +153,11 @@ jobs:
           fs.writeFileSync(process.argv[2], JSON.stringify({ environment: env }), { mode: 0o600 });
           NODE
       - name: Build
+        env:
+          NEXORA_BUILD_COMMAND: \${{ github.event.inputs.build_command }}
         run: |
           set -euo pipefail
-          CMD="\${{ github.event.inputs.build_command }}"
+          CMD="$NEXORA_BUILD_COMMAND"
           ENV_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
           node - "$ENV_FILE" "$CMD" <<'NODE'
           const fs = require("fs");
@@ -196,8 +198,10 @@ jobs:
           NODE
       - name: Resolve output directory
         id: out
+        env:
+          NEXORA_OUTPUT_DIR: \${{ github.event.inputs.output_dir }}
         run: |
-          DIR="\${{ github.event.inputs.output_dir }}"
+          DIR="$NEXORA_OUTPUT_DIR"
           if [ -z "$DIR" ] || [ "$DIR" = "auto" ]; then
             for c in out dist build _site public docs www site; do
               if [ -f "$c/index.html" ]; then DIR="$c"; break; fi
