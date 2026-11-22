@@ -24,7 +24,7 @@ function requiredEnv(name: string): string {
     }
     if (name === "RESEND_API_KEY") {
       throw new EmailDeliveryError(
-        "The RESEND_API_KEY secret is not set in the server environment (.env on the EC2 host). Add the key from resend.com/api-keys, then redeploy."
+        "The RESEND_API_KEY secret is not set in the Vercel project environment. Add the key from resend.com/api-keys, then redeploy."
       );
     }
     throw new EmailDeliveryError(`${name} is not configured`);
