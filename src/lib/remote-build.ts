@@ -108,7 +108,6 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://nexoraedge-remote-build")
           OIDC_TOKEN=$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.value)' "$OIDC_RESPONSE")
           RESPONSE_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
-          trap 'rm -f "$RESPONSE_FILE"' EXIT
           curl --fail --silent --show-error \
             -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \
             -H "Authorization: Bearer $OIDC_TOKEN" \
@@ -138,6 +137,7 @@ jobs:
           CMD="\${{ github.event.inputs.build_command }}"
           ENV_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
           if [ -f "$ENV_FILE" ]; then
+            trap 'rm -f "$ENV_FILE"' EXIT
             node - "$ENV_FILE" "$CMD" <<'NODE'
             const fs = require("fs");
             const { spawnSync } = require("child_process");
