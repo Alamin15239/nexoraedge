@@ -5,9 +5,20 @@ import type { PrismaClient } from "@prisma/client";
 
 type Db = PrismaClient;
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
+}
+
 export function siteNotFound(siteName?: string): Response {
-  const message = siteName
-    ? `<h1>404</h1><p>Page not found on <strong>${siteName}</strong>.</p>`
+  const safeSiteName = siteName ? escapeHtml(siteName) : "";
+  const message = safeSiteName
+    ? `<h1>404</h1><p>Page not found on <strong>${safeSiteName}</strong>.</p>`
     : "<h1>404</h1><p>No site lives at this address.</p>";
   return new Response(
     `<!doctype html><html><body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0"><div style="text-align:center">${message}</div></body></html>`,
