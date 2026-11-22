@@ -136,7 +136,7 @@ export function tldPrice(tld: string): number {
 const RESERVED = new Set([
   "google", "facebook", "youtube", "amazon", "apple", "microsoft", "netflix",
   "twitter", "x", "instagram", "tiktok", "openai", "chatgpt", "hostinger",
-  "godaddy", "namecheap", "cloudflare", "nexoraedge", "nexora", "wikipedia",
+  "godaddy", "namecheap", "nexoraedge", "nexora", "wikipedia",
   "reddit", "linkedin", "github", "stackoverflow", "binance", "paypal",
 ]);
 
