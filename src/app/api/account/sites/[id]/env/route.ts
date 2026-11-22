@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import type { SiteEnvVarItem } from "@/lib/types";
+import { encryptSecret } from "@/lib/secrets";
 
 export const dynamic = "force-dynamic";
 
@@ -98,8 +99,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const saved = await db.siteEnvVar.upsert({
     where: { siteId_key: { siteId: id, key } },
-    create: { siteId: id, key, value, isSecret },
-    update: { value, isSecret },
+    create: { siteId: id, key, value: isSecret ? encryptSecret(value) : value, isSecret },
+    update: { value: isSecret ? encryptSecret(value) : value, isSecret },
   });
 
   return NextResponse.json({ envVar: toEnvVarItem(saved) }, { status: existing ? 200 : 201 });
