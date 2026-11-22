@@ -86,11 +86,6 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Apply NexoraEdge environment variables
-        if: \${{ github.event.inputs.env_vars != '' }}
-        env:
-          NEXORA_ENV_VARS: \${{ github.event.inputs.env_vars }}
-        run: node .github/nexora-env.cjs
       - name: Patch Next.js for static export
         if: \${{ github.event.inputs.next_export == 'true' }}
         run: node .github/nexora-patch-export.cjs
