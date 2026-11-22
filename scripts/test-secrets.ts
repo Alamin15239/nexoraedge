@@ -12,8 +12,10 @@ assert.equal(decryptSecret(encrypted), plaintext, "round-trip must recover origi
 assert.equal(encryptSecret(encrypted), encrypted, "encrypting ciphertext must be idempotent");
 assert.equal(decryptSecret("legacy-plaintext"), "legacy-plaintext", "legacy values must remain readable");
 
-const tampered = encrypted.slice(0, -1) + (encrypted.endsWith("A") ? "B" : "A");
-assert.throws(() => decryptSecret(tampered), "tampered ciphertext must fail authentication");
+const encryptedParts = encrypted.slice("enc:v1:".length).split(":");
+encryptedParts[1] = (encryptedParts[1].startsWith("A") ? "B" : "A") + encryptedParts[1].slice(1);
+const tampered = "enc:v1:" + encryptedParts.join(":");
+assert.throws(() => decryptSecret(tampered), "tampered authentication tag must fail verification");
 
 delete process.env.AUTH_SECRET;
 assert.throws(
