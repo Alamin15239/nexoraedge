@@ -12,7 +12,7 @@ const PLATFORM_HOSTS = new Set([
   "127.0.0.1",
   "0.0.0.0",
 ]);
-const PLATFORM_SUFFIXES = [".workers.dev", ".pages.dev", ".localhost"];
+const PLATFORM_SUFFIXES = [".vercel.app", ".localhost"];
 
 function isPlatformHost(hostHeader: string): boolean {
   const host = hostHeader.toLowerCase().replace(/:\d+$/, "").replace(/\.+$/, "");
