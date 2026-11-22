@@ -27,6 +27,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
 
 export class GithubAppError extends Error {}
 
@@ -57,7 +58,7 @@ const GH_JSON = "application/vnd.github+json";
 export async function getAppConfig(db: PrismaClient): Promise<GithubAppConfig | null> {
   const row = await db.githubAppConfig.findFirst().catch(() => null);
   if (!row) return null;
-  return { appId: row.appId, slug: row.slug, pem: row.pem, createdBy: row.createdBy ?? null };
+  return { appId: row.appId, slug: row.slug, pem: decryptSecret(row.pem), createdBy: row.createdBy ?? null };
 }
 
 export async function appConfigured(db: PrismaClient): Promise<boolean> {
@@ -232,10 +233,10 @@ export async function convertManifestCode(db: PrismaClient, code: string, create
   const data = {
     appId: String(app.id),
     slug: app.slug,
-    pem: app.pem,
+    pem: encryptSecret(app.pem),
     clientId: app.client_id ?? null,
-    clientSecret: app.client_secret ?? null,
-    webhookSecret: app.webhook_secret ?? null,
+    clientSecret: app.client_secret ? encryptSecret(app.client_secret) : null,
+    webhookSecret: app.webhook_secret ? encryptSecret(app.webhook_secret) : null,
     createdBy: createdBy ?? null,
   };
   const existing = await db.githubAppConfig.findFirst();
