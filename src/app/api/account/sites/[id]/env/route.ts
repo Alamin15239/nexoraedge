@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import type { SiteEnvVarItem } from "@/lib/types";
-import { encryptSecret } from "@/lib/secrets";
+import { encryptSecret, isEncryptedSecret } from "@/lib/secrets";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +50,15 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     where: { siteId: id },
     orderBy: { key: "asc" },
   });
+  // Upgrade legacy plaintext secret values when the owner next opens settings.
+  for (const variable of vars) {
+    if (variable.isSecret && !isEncryptedSecret(variable.value)) {
+      await db.siteEnvVar.updateMany({
+        where: { id: variable.id },
+        data: { value: encryptSecret(variable.value) },
+      });
+    }
+  }
   return NextResponse.json({ envVars: vars.map(toEnvVarItem) });
 }
 
