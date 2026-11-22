@@ -14,7 +14,6 @@ import {
   detectRootPrefix,
 } from "@/lib/sites";
 import { GhError, ghRaw, getLatestCommit, getRepoMeta, getRepoTree } from "@/lib/github";
-import { encryptSecret, isEncryptedSecret } from "@/lib/secrets";
 import {
   buildStaticUnsupportedMessage,
   findServerMarkers,
