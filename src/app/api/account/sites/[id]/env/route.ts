@@ -74,16 +74,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const site = await db.site.findFirst({ where: { id, userId: sessionUser.id }, select: { id: true } });
   if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
 
-  let body: { key?: string; value?: string; isSecret?: boolean };
+  let body: { key?: unknown; value?: unknown; isSecret?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
-  const key = (body.key ?? "").trim();
-  const value = body.value ?? "";
-  const isSecret = Boolean(body.isSecret);
+  const key = typeof body?.key === "string" ? body.key.trim() : "";
+  const value = typeof body?.value === "string" ? body.value : "";
+  const isSecret = body?.isSecret === true;
 
   if (!KEY_PATTERN.test(key)) {
     return NextResponse.json(
