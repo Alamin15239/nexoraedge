@@ -36,16 +36,20 @@ export async function GET(req: NextRequest) {
   // STANDARD flow: straight to the install page to pick repositories
   // (the setup callback records the installation when they click Install).
   if (code) {
+    // The manifest callback must be bound to the authenticated installer.
+    // Never trust the uid query parameter by itself: it is user-controlled.
+    const stateUserId = await verifyInstallState(state);
+    if (!stateUserId || (uid && uid !== stateUserId)) {
+      return errorPage("The GitHub setup session is invalid or expired. Start again from your NexoraEdge dashboard.");
+    }
     try {
-      const { slug } = await convertManifestCode(db, code, uid ?? undefined);
-      const installState = await createInstallState(uid ?? "");
+      const { slug } = await convertManifestCode(db, code, stateUserId);
+      const installState = await createInstallState(stateUserId);
       return NextResponse.redirect(
         `https://github.com/apps/${slug}/installations/new?state=${encodeURIComponent(installState)}`,
         302
       );
     } catch (error) {
-      // Surface the real reason — this page is the fastest way to diagnose
-      // setup problems, and Workers observability captures the console log.
       console.error("github app manifest conversion failed:", error);
       const message = error instanceof Error ? error.message : "Could not create the GitHub App.";
       return errorPage(message);
