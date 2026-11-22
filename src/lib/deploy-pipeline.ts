@@ -74,9 +74,20 @@ async function fail(ctx: Ctx, message: string) {
   if (changed.count !== 1) return;
   await log(ctx, "error", message, 150);
   await log(ctx, "info", "Build failed — no changes were published.", 150);
-  await ctx.db.site
-    .update({ where: { id: ctx.opts.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
-    .catch(() => undefined);
+  const site = await ctx.db.site.findUnique({
+    where: { id: ctx.opts.siteId },
+    select: { status: true, fileCount: true },
+  });
+  if (site) {
+    await ctx.db.site.update({
+      where: { id: ctx.opts.siteId },
+      data: {
+        // Keep the previous published version online if a replacement build fails.
+        status: site.status === "SUSPENDED" ? "SUSPENDED" : site.fileCount > 0 ? "ACTIVE" : "FAILED",
+        lastError: message.slice(0, 400),
+      },
+    }).catch(() => undefined);
+  }
 }
 
 /* ---------- framework detection ---------- */
