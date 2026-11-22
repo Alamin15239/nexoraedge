@@ -402,18 +402,14 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
         // Build-time environment variables (Vercel-style) travel to the
         // GitHub Actions build — values stay in the application database and dispatch payload.
         const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
-        const secretRows = envRows.filter((row) => row.isSecret);
-        if (secretRows.length > 0) {
-          // GitHub Actions workflow_dispatch inputs are visible to repository
-          // collaborators in run metadata. Never send secret values as inputs.
-          // Keep the encrypted values in Nexora until a repository-secret based
-          // delivery channel is implemented and verified.
+        if (envRows.length > 0) {
+          // GitHub Actions dispatch inputs are exposed in workflow-run metadata.
+          // Until encrypted repository-secret delivery is implemented, do not
+          // transmit any configured value (secret or otherwise).
           throw new SiteError(
-            "This deployment has secret environment variables, but secure delivery to the remote build runner is not enabled yet. Your secrets remain stored in Nexora and were not sent to GitHub Actions."
+            "This deployment has environment variables configured, but secure delivery to the remote build runner is not enabled yet. No environment-variable values were sent to GitHub Actions."
           );
         }
-        const envVars: Record<string, string> = {};
-        for (const row of envRows) envVars[row.key] = row.value;
         await startRemoteBuild(
           { db: ctx.db, deploymentId: ctx.opts.deploymentId },
           {
@@ -424,7 +420,6 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
             commitSha: commit.sha,
             token: opts.token,
             plan,
-            envVars,
           }
         );
         // Build runs remotely now; the status endpoints drive it forward.
