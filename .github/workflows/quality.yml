@@ -65,5 +65,8 @@ jobs:
       - name: Test remote build OIDC identity binding
         run: bun run test:remote-auth
 
+      - name: Test static site serving security
+        run: bun run test:site-serving
+
       - name: Type-check application source
         run: bun run typecheck
