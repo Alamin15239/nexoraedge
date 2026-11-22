@@ -526,6 +526,7 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
  * is never advanced to artifact publication.
  */
 export async function cancelRemoteBuild(db: PrismaClient, deploymentId: string, token: string | null): Promise<void> {
+  await db.remoteBuildSecret.deleteMany({ where: { deploymentId } }).catch(() => undefined);
   if (!token) return;
   const deployment = await db.deployment.findUnique({
     where: { id: deploymentId },
@@ -565,6 +566,7 @@ async function throttledLog(ctx: RemoteCtx, level: "info" | "warn", message: str
 }
 
 async function failRemote(db: PrismaClient, deploymentId: string, message: string): Promise<void> {
+  await db.remoteBuildSecret.deleteMany({ where: { deploymentId } }).catch(() => undefined);
   const dep = await db.deployment.findUnique({ where: { id: deploymentId }, select: { siteId: true } });
   if (!dep) return;
   const changed = await db.deployment.updateMany({
