@@ -91,6 +91,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       { status: 400 }
     );
   }
+  if (/^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) || key === "NODE_OPTIONS") {
+    return NextResponse.json({ error: "This environment-variable name is reserved by the build runner" }, { status: 400 });
+  }
   if (value.length === 0) {
     return NextResponse.json({ error: "Value cannot be empty" }, { status: 400 });
   }
