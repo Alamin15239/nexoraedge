@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: quality-${{ github.ref }}
+  group: quality-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
