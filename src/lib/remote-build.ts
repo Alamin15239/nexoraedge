@@ -673,9 +673,20 @@ async function failRemote(db: PrismaClient, deploymentId: string, message: strin
   await db.deploymentLog.create({
     data: { deploymentId, level: "info", message: "Build failed — no changes were published." },
   });
-  await db.site
-    .update({ where: { id: dep.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
-    .catch(() => undefined);
+  const site = await db.site.findUnique({
+    where: { id: dep.siteId },
+    select: { status: true, fileCount: true },
+  });
+  if (site) {
+    await db.site.update({
+      where: { id: dep.siteId },
+      data: {
+        // Preserve a previously published version when a new remote build fails.
+        status: site.status === "SUSPENDED" ? "SUSPENDED" : site.fileCount > 0 ? "ACTIVE" : "FAILED",
+        lastError: message.slice(0, 400),
+      },
+    }).catch(() => undefined);
+  }
 }
 
 async function finishRemoteSuccess(
