@@ -16,8 +16,13 @@ if (yaml.includes("NEXORA_ENV_VARS")) throw new Error("environment payload is re
 if (doc.permissions?.["id-token"] !== "write") throw new Error("GitHub OIDC permission is missing");
 if (!("environment_enabled" in inputs)) throw new Error("environment-enabled flag is missing");
 if (!steps.includes("Load encrypted deployment environment")) throw new Error("OIDC environment exchange step missing");
+if (steps.indexOf("Load encrypted deployment environment") > steps.indexOf("Build")) {
+  throw new Error("environment must be loaded before the build step");
+}
 if (!yaml.includes("api://nexoraedge-remote-build")) throw new Error("custom OIDC audience is missing");
 if (!yaml.includes("/api/internal/remote-build-secrets")) throw new Error("one-time secret broker endpoint is missing");
+if (yaml.includes("GITHUB_ENV")) throw new Error("build secrets must not be exported to every later workflow step");
+if (!yaml.includes("spawnSync(command")) throw new Error("build must receive environment values only in its child process");
 if (!steps.includes("Patch Next.js for static export")) throw new Error("static-export patch step missing");
 if (!steps.includes("Build")) throw new Error("build step missing");
 
