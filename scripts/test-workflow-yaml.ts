@@ -9,11 +9,16 @@ const inputs = doc.on["workflow_dispatch"].inputs;
 const steps = doc.jobs.build.steps.map((s: { name?: string }) => s.name);
 
 if ("env_vars" in inputs) throw new Error("unsafe env_vars dispatch input is present");
-if (yaml.includes("NEXORA_ENV_VARS")) throw new Error("environment payload is referenced by the workflow");
-if (steps.some((name: string | undefined) => name?.toLowerCase().includes("environment variables"))) {
-  throw new Error("environment injection step is present");
+if (Object.keys(inputs).some((key) => /secret|token|env_vars/i.test(key))) {
+  throw new Error("secret material or secret references must not be workflow_dispatch inputs");
 }
+if (yaml.includes("NEXORA_ENV_VARS")) throw new Error("environment payload is referenced by the workflow");
+if (doc.permissions?.["id-token"] !== "write") throw new Error("GitHub OIDC permission is missing");
+if (!("environment_enabled" in inputs)) throw new Error("environment-enabled flag is missing");
+if (!steps.includes("Load encrypted deployment environment")) throw new Error("OIDC environment exchange step missing");
+if (!yaml.includes("api://nexoraedge-remote-build")) throw new Error("custom OIDC audience is missing");
+if (!yaml.includes("/api/internal/remote-build-secrets")) throw new Error("one-time secret broker endpoint is missing");
 if (!steps.includes("Patch Next.js for static export")) throw new Error("static-export patch step missing");
 if (!steps.includes("Build")) throw new Error("build step missing");
 
-console.log("WORKFLOW YAML OK; NO ENVIRONMENT VALUES IN DISPATCH");
+console.log("WORKFLOW YAML OK; ENVIRONMENT VALUES USE VERIFIED OIDC EXCHANGE");
