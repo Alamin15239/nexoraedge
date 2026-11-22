@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
       if (
         !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
         /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) ||
-        ["NODE_OPTIONS", "__proto__", "constructor", "prototype"].includes(key) ||
+        ["NODE_OPTIONS", "HOME", "PATH", "__proto__", "constructor", "prototype"].includes(key) ||
         typeof value !== "string" ||
         value.includes("\0")
       ) {
