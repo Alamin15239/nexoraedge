@@ -14,6 +14,7 @@ import {
   detectRootPrefix,
 } from "@/lib/sites";
 import { GhError, ghRaw, getLatestCommit, getRepoMeta, getRepoTree } from "@/lib/github";
+import { decryptSecret } from "@/lib/secrets";
 import {
   buildStaticUnsupportedMessage,
   findServerMarkers,
@@ -403,7 +404,7 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
         // GitHub Actions build — values stay in the application database and dispatch payload.
         const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
         const envVars: Record<string, string> = {};
-        for (const row of envRows) envVars[row.key] = row.value;
+        for (const row of envRows) envVars[row.key] = row.isSecret ? decryptSecret(row.value) : row.value;
         await startRemoteBuild(
           { db: ctx.db, deploymentId: ctx.opts.deploymentId },
           {
