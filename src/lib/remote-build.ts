@@ -171,8 +171,14 @@ jobs:
             "-v", process.env.GITHUB_WORKSPACE + ":/workspace",
             "-w", "/workspace",
           ];
+          const runnerEnv = { ...process.env };
+          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
+          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+          delete runnerEnv.GITHUB_TOKEN;
+          delete runnerEnv.GH_TOKEN;
           for (const [key, value] of Object.entries(environment)) {
-            args.push("--env", key + "=" + String(value));
+            runnerEnv[key] = String(value);
+            args.push("--env", key);
           }
           args.push(
             "--env", "HOME=/tmp",
@@ -182,11 +188,6 @@ jobs:
             "node:20-bookworm",
             "bash", "-c", command
           );
-          const runnerEnv = { ...process.env };
-          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
-          delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-          delete runnerEnv.GITHUB_TOKEN;
-          delete runnerEnv.GH_TOKEN;
           const result = spawnSync("docker", args, { stdio: "inherit", env: runnerEnv });
           if (result.error) throw result.error;
           process.exit(result.status ?? 1);
