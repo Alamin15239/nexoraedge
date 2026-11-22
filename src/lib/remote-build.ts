@@ -537,7 +537,11 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
   // The run for this deployment: the Actions run created closest to the
   // dispatch time (robust against several deploys of the same commit).
   const run = runs
-    .filter((r) => Date.parse(r.createdAt) >= dispatchedAt - 30000)
+    .filter((r) =>
+      r.event === "workflow_dispatch" &&
+      r.path.split("@")[0] === WORKFLOW_PATH &&
+      Date.parse(r.createdAt) >= dispatchedAt - 30000
+    )
     .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchedAt) - Math.abs(Date.parse(b.createdAt) - dispatchedAt))[0];
   if (!run) {
     if (Date.now() - dispatchedAt > 3 * 60 * 1000) {
@@ -594,7 +598,11 @@ export async function cancelRemoteBuild(db: PrismaClient, deploymentId: string, 
   const runs = await listWorkflowRunsForSha(deployment.owner, deployment.repo, deployment.commitSha, token).catch(() => []);
   const dispatchedAt = marker.createdAt.getTime();
   const run = runs
-    .filter((item) => Date.parse(item.createdAt) >= dispatchedAt - 30_000)
+    .filter((item) =>
+      item.event === "workflow_dispatch" &&
+      item.path.split("@")[0] === WORKFLOW_PATH &&
+      Date.parse(item.createdAt) >= dispatchedAt - 30_000
+    )
     .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchedAt) - Math.abs(Date.parse(b.createdAt) - dispatchedAt))[0];
   if (run && run.status !== "completed") {
     await cancelWorkflowRun(deployment.owner, deployment.repo, run.id, token).catch(() => undefined);
