@@ -12,7 +12,9 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:reset": "prisma migrate reset",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:secrets": "bun scripts/test-secrets.ts",
+    "test:workflow": "bun scripts/test-workflow-yaml.ts"
   },
   "engines": {
     "node": "22.x"
