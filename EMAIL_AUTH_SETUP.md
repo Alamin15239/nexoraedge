@@ -12,7 +12,7 @@
 Configure these for Production, Preview, and Development as appropriate:
 
 - `DATABASE_URL`: PostgreSQL connection string. Use the provider's pooled connection URL for serverless application traffic. Keep credentials private.
-- `AUTH_SECRET`: long random secret used to sign session cookies.
+- `AUTH_SECRET`: at least 32 characters of cryptographically random data. It signs session cookies and derives the authenticated-encryption key for stored GitHub credentials and secret site environment variables. Keep it stable and backed up; rotating it without re-encrypting stored credentials will make those credentials unreadable.
 
 Required for account activation and password recovery:
 
@@ -20,6 +20,12 @@ Required for account activation and password recovery:
 - `RESEND_FROM_EMAIL`: a sender address on a domain verified by Resend, for example `NexoraEdge <noreply@nexoraedge.digital>`.
 
 Without both variables, registration can create an unverified account but cannot deliver the verification link; password recovery is also unavailable. Add both as encrypted Vercel environment variables for Production, Preview, and Development as needed. Never expose them to browser code or commit them to GitHub.
+
+## Stored credentials and build secrets
+
+GitHub personal access tokens, GitHub App private credentials, and site environment variables marked secret are encrypted in PostgreSQL using AES-256-GCM. Existing plaintext values are migrated to encrypted storage when the corresponding credential is next read or used. The encryption key is derived from `AUTH_SECRET`; keep that value stable and retain a secure backup.
+
+**Important limitation:** secret site environment variables are not currently forwarded to GitHub Actions builds. GitHub Actions `workflow_dispatch` inputs are visible in repository run metadata, so NexoraEdge deliberately blocks a remote build when a site has secret variables rather than exposing those values. A repository-secret delivery integration is required before secret-dependent builds can be enabled.
 
 ## Provision and migrate the database
 
