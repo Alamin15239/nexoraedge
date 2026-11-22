@@ -95,16 +95,16 @@ jobs:
           node-version: "20"
       - name: Install dependencies in isolated container
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
-            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+          docker run --rm --user "$(id -u):$(id -g)" \\
+            -e HOME=/tmp -e npm_config_cache=/tmp/.npm \\
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \\
             node:20-bookworm bash -c "npm install --no-audit --no-fund"
       - name: Patch Next.js for static export
         if: \${{ github.event.inputs.next_export == 'true' }}
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp \
-            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+          docker run --rm --user "$(id -u):$(id -g)" \\
+            -e HOME=/tmp \\
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \\
             node:20-bookworm node .github/nexora-patch-export.cjs
       - name: Load encrypted deployment environment
         if: \${{ github.event.inputs.environment_enabled == 'true' }}
@@ -113,17 +113,17 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          OIDC_RESPONSE=$(curl --fail --silent --show-error \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          OIDC_RESPONSE=$(curl --fail --silent --show-error \\
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://nexoraedge-remote-build")
           OIDC_TOKEN=$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.value)' "$OIDC_RESPONSE")
           RESPONSE_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
           HTTP_STATUS=""
           for attempt in $(seq 1 30); do
-            HTTP_STATUS=$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out "%{http_code}" \
-              -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \
-              -H "Authorization: Bearer $OIDC_TOKEN" \
-              -H "Content-Type: application/json" \
+            HTTP_STATUS=$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out "%{http_code}" \\
+              -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \\
+              -H "Authorization: Bearer $OIDC_TOKEN" \\
+              -H "Content-Type: application/json" \\
               --data "{\"deploymentId\":\"$NEXORA_DEPLOYMENT_ID\"}" || true)
             if [ "$HTTP_STATUS" = "200" ]; then break; fi
             if [ "$HTTP_STATUS" != "425" ] && [ -n "$HTTP_STATUS" ] && [ "$HTTP_STATUS" != "000" ]; then
