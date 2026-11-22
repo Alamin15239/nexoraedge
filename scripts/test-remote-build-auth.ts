@@ -1,4 +1,4 @@
-import { matchesRemoteBuildIdentity } from "../src/lib/remote-build-auth.ts";
+import { matchesRemoteBuildIdentity } from "../src/lib/remote-build-auth";
 
 const expected = {
   owner: "Alamin15239",
