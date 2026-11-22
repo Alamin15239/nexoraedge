@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { getUserToken, validateToken, validateUsername, GhError } from "@/lib/github";
+import { encryptSecret } from "@/lib/secrets";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +39,8 @@ export async function POST(req: NextRequest) {
       const account = await validateToken(token);
       await db.githubToken.upsert({
         where: { userId: sessionUser.id },
-        create: { userId: sessionUser.id, token, ghUser: account.login },
-        update: { token, ghUser: account.login },
+        create: { userId: sessionUser.id, token: encryptSecret(token), ghUser: account.login },
+        update: { token: encryptSecret(token), ghUser: account.login },
       });
       return NextResponse.json({ connected: true, ghUser: account.login, hasPrivateAccess: true });
     }
