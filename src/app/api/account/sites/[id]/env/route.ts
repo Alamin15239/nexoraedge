@@ -1,4 +1,4 @@
-/* Per-site environment variables (Vercel-style): full CRUD, stored in D1,
+/* Per-site environment variables (Vercel-style): full CRUD, stored in PostgreSQL,
    injected into NexoraEdge remote builds on GitHub Actions at build time. */
 
 import { NextRequest, NextResponse } from "next/server";
