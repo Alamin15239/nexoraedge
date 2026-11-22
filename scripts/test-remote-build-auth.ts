@@ -5,6 +5,7 @@ const expected = {
   repo: "customer-site",
   branch: "feature/release",
   commitSha: "a".repeat(40),
+  runId: 123456789n,
 };
 const valid = {
   repository: "Alamin15239/customer-site",
