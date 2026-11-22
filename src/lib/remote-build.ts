@@ -307,10 +307,12 @@ export interface DispatchOpts {
   commitSha: string;
   token: string;
   plan: BuildPlan;
+  environment?: Record<string, string>;
 }
 
 export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Promise<void> {
-  const { owner, repo, branch, commitSha, token, plan, deploymentId } = opts;
+  const { owner, repo, branch, token, plan, deploymentId } = opts;
+  const environment = opts.environment ?? {};
 
   await deployLog(ctx, "step", "Preparing remote build on GitHub Actions…");
 
@@ -348,17 +350,57 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
     );
   }
 
-  // 2. Dispatch the build.
-  await dispatchWorkflow(owner, repo, "nexora-build.yml", branch, {
-    deployment_id: deploymentId,
-    framework: plan.frameworkKey,
-    build_command: plan.buildCommand,
-    output_dir: plan.outputDir,
-    next_export: plan.nextExport ? "true" : "false",
-  }, token);
+  // Installing the managed workflow creates commits on the customer branch.
+  // Track the exact branch head that GitHub Actions will execute.
+  const dispatchCommit = await getLatestCommit(owner, repo, branch, token);
+  await ctx.db.deployment.update({
+    where: { id: deploymentId },
+    data: { commitSha: dispatchCommit.sha, commitMessage: dispatchCommit.message },
+  });
+
+  const hasEnvironment = Object.keys(environment).length > 0;
+  await ctx.db.remoteBuildSecret.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  if (hasEnvironment) {
+    await ctx.db.remoteBuildSecret.upsert({
+      where: { deploymentId },
+      create: {
+        deploymentId,
+        owner,
+        repo,
+        branch,
+        commitSha: dispatchCommit.sha,
+        encryptedPayload: encryptSecret(JSON.stringify(environment)),
+        expiresAt: new Date(Date.now() + 90 * 60 * 1000),
+      },
+      update: {
+        owner,
+        repo,
+        branch,
+        commitSha: dispatchCommit.sha,
+        encryptedPayload: encryptSecret(JSON.stringify(environment)),
+        expiresAt: new Date(Date.now() + 90 * 60 * 1000),
+      },
+    });
+  }
+
+  // Only non-sensitive metadata is passed as workflow input. Environment
+  // values remain encrypted in NexoraEdge until the signed job claims them.
+  try {
+    await dispatchWorkflow(owner, repo, "nexora-build.yml", branch, {
+      deployment_id: deploymentId,
+      framework: plan.frameworkKey,
+      build_command: plan.buildCommand,
+      output_dir: plan.outputDir,
+      next_export: plan.nextExport ? "true" : "false",
+      environment_enabled: hasEnvironment ? "true" : "false",
+    }, token);
+  } catch (error) {
+    await ctx.db.remoteBuildSecret.deleteMany({ where: { deploymentId } }).catch(() => undefined);
+    throw error;
+  }
 
   // 3. Marker line — the poll-driven state machine reads its timestamp.
-  await deployLog(ctx, "step", `${DISPATCH_MARKER} at ${new Date().toISOString()} on commit ${commitSha.slice(0, 7)}`);
+  await deployLog(ctx, "step", `${DISPATCH_MARKER} at ${new Date().toISOString()} on commit ${dispatchCommit.sha.slice(0, 7)}`);
   const current = await ctx.db.deployment.findUnique({
     where: { id: deploymentId },
     select: { status: true },
