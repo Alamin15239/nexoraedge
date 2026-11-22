@@ -19,17 +19,21 @@ export async function POST(req: NextRequest) {
     if (!record || record.purpose !== "PASSWORD_RESET") {
       return NextResponse.json({ error: "This reset link is invalid or expired. Request a new one." }, { status: 400 });
     }
-    const consumed = await db.authToken.deleteMany({
-      where: { id: record.id, purpose: "PASSWORD_RESET", expiresAt: { gt: new Date() } },
+    const completed = await db.$transaction(async (tx) => {
+      const consumed = await tx.authToken.deleteMany({
+        where: { id: record.id, purpose: "PASSWORD_RESET", expiresAt: { gt: new Date() } },
+      });
+      if (consumed.count !== 1) return false;
+      await tx.user.update({
+        where: { id: record.userId },
+        data: { password: hashPassword(parsed.data.password), sessionVersion: { increment: 1 } },
+      });
+      await tx.authToken.deleteMany({ where: { userId: record.userId, purpose: "PASSWORD_RESET" } });
+      return true;
     });
-    if (consumed.count !== 1) {
+    if (!completed) {
       return NextResponse.json({ error: "This reset link is invalid or expired. Request a new one." }, { status: 400 });
     }
-    await db.user.update({
-      where: { id: record.userId },
-      data: { password: hashPassword(parsed.data.password), sessionVersion: { increment: 1 } },
-    });
-    await db.authToken.deleteMany({ where: { userId: record.userId, purpose: "PASSWORD_RESET" } });
     return NextResponse.json({ reset: true, message: "Password updated. You can now sign in." });
   } catch (error) {
     console.error("password reset failed", error);
