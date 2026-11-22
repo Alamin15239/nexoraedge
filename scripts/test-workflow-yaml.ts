@@ -20,6 +20,15 @@ if (steps.indexOf("Load encrypted deployment environment") > steps.indexOf("Buil
   throw new Error("environment must be loaded before the build step");
 }
 if (!yaml.includes("api://nexoraedge-remote-build")) throw new Error("custom OIDC audience is missing");
+if (!yaml.includes("NEXORA_BUILD_COMMAND:") || !yaml.includes('CMD="$NEXORA_BUILD_COMMAND"')) {
+  throw new Error("build command must be passed as data, not interpolated into shell source");
+}
+if (!yaml.includes("NEXORA_OUTPUT_DIR:") || !yaml.includes('DIR="$NEXORA_OUTPUT_DIR"')) {
+  throw new Error("output directory must be passed as data, not interpolated into shell source");
+}
+if (yaml.includes('CMD="${{ github.event.inputs.build_command }}"') || yaml.includes('DIR="${{ github.event.inputs.output_dir }}"')) {
+  throw new Error("unsafe direct workflow-input interpolation detected");
+}
 if (!yaml.includes("/api/internal/remote-build-secrets")) throw new Error("one-time secret broker endpoint is missing");
 if (yaml.includes("GITHUB_ENV")) throw new Error("build secrets must not be exported to every later workflow step");
 if (!steps.includes("Install dependencies in isolated container")) throw new Error("dependency installation must be isolated from OIDC credentials");
