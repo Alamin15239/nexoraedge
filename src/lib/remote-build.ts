@@ -116,12 +116,25 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://nexoraedge-remote-build")
           OIDC_TOKEN=$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.value)' "$OIDC_RESPONSE")
           RESPONSE_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
-          curl --fail --silent --show-error \
-            -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \
-            -H "Authorization: Bearer $OIDC_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "{\"deploymentId\":\"$NEXORA_DEPLOYMENT_ID\"}" \
-            -o "$RESPONSE_FILE"
+          HTTP_STATUS=""
+          for attempt in $(seq 1 30); do
+            HTTP_STATUS=$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out "%{http_code}" \
+              -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \
+              -H "Authorization: Bearer $OIDC_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "{\"deploymentId\":\"$NEXORA_DEPLOYMENT_ID\"}" || true)
+            if [ "$HTTP_STATUS" = "200" ]; then break; fi
+            if [ "$HTTP_STATUS" != "425" ] && [ -n "$HTTP_STATUS" ] && [ "$HTTP_STATUS" != "000" ]; then
+              echo "::error::NexoraEdge refused the deployment environment (HTTP $HTTP_STATUS)"
+              cat "$RESPONSE_FILE" >&2 || true
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "::error::Timed out waiting for NexoraEdge to bind this workflow run"
+            exit 1
+          fi
           node - "$RESPONSE_FILE" <<'NODE'
           const fs = require("fs");
           const payload = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
