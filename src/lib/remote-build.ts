@@ -429,6 +429,30 @@ export async function advanceRemoteBuild(db: PrismaClient, deploymentId: string,
   }
 }
 
+/**
+ * Best-effort cancellation of the matching GitHub Actions run after the
+ * database deployment has been marked CANCELED. A completed/canceled DB row
+ * is never advanced to artifact publication.
+ */
+export async function cancelRemoteBuild(db: PrismaClient, deploymentId: string, token: string | null): Promise<void> {
+  if (!token) return;
+  const deployment = await db.deployment.findUnique({
+    where: { id: deploymentId },
+    select: { owner: true, repo: true, commitSha: true },
+  });
+  if (!deployment?.commitSha) return;
+  const marker = await lastLogStartingWith(db, deploymentId, DISPATCH_MARKER);
+  if (!marker) return;
+  const runs = await listWorkflowRunsForSha(deployment.owner, deployment.repo, deployment.commitSha, token).catch(() => []);
+  const dispatchedAt = marker.createdAt.getTime();
+  const run = runs
+    .filter((item) => Date.parse(item.createdAt) >= dispatchedAt - 30_000)
+    .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchedAt) - Math.abs(Date.parse(b.createdAt) - dispatchedAt))[0];
+  if (run && run.status !== "completed") {
+    await cancelWorkflowRun(deployment.owner, deployment.repo, run.id, token).catch(() => undefined);
+  }
+}
+
 /** Log a run-status line only when the status actually changed. */
 async function logRunTransition(ctx: RemoteCtx, runId: number, runNumber: number, status: string): Promise<void> {
   const prefix = `GitHub Actions run #${runId}`;
@@ -450,22 +474,22 @@ async function throttledLog(ctx: RemoteCtx, level: "info" | "warn", message: str
 }
 
 async function failRemote(db: PrismaClient, deploymentId: string, message: string): Promise<void> {
+  const dep = await db.deployment.findUnique({ where: { id: deploymentId }, select: { siteId: true } });
+  if (!dep) return;
+  const changed = await db.deployment.updateMany({
+    where: { id: deploymentId, status: { in: ["BUILDING", "DEPLOYING"] } },
+    data: { status: "FAILED", error: message.slice(0, 400), finishedAt: new Date() },
+  });
+  if (changed.count !== 1) return;
   await db.deploymentLog.create({
     data: { deploymentId, level: "error", message: message.slice(0, 500) },
   });
   await db.deploymentLog.create({
     data: { deploymentId, level: "info", message: "Build failed — no changes were published." },
   });
-  const dep = await db.deployment.findUnique({ where: { id: deploymentId }, select: { siteId: true } });
-  await db.deployment.update({
-    where: { id: deploymentId },
-    data: { status: "FAILED", error: message.slice(0, 400), finishedAt: new Date() },
-  });
-  if (dep) {
-    await db.site
-      .update({ where: { id: dep.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
-      .catch(() => undefined);
-  }
+  await db.site
+    .update({ where: { id: dep.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
+    .catch(() => undefined);
 }
 
 async function finishRemoteSuccess(
@@ -479,6 +503,13 @@ async function finishRemoteSuccess(
     await failRemote(db, deployment.id, "Build succeeded on GitHub Actions, but no saved token is available to download the artifact — reconnect GitHub and redeploy.");
     return;
   }
+  // Claim the publish phase atomically. The cancel endpoint only accepts
+  // QUEUED/BUILDING deployments, so cancellation cannot race file replacement.
+  const claimed = await db.deployment.updateMany({
+    where: { id: deployment.id, status: "BUILDING" },
+    data: { status: "DEPLOYING" },
+  });
+  if (claimed.count !== 1) return;
   await deployLog(ctx, "step", "GitHub Actions build succeeded — fetching the built site…");
   const artifacts = await listRunArtifacts(deployment.owner, deployment.repo, runId, token).catch(() => []);
   const artifact = artifacts.find((a) => a.name === artifactName(deployment.id) && !a.expired);
@@ -513,14 +544,18 @@ async function finishRemoteSuccess(
   }
   await deployLog(ctx, "info", `Artifact unpacked: ${files.size} file(s), ${(sumBytes(files) / 1048576).toFixed(2)} MB`);
 
-  await db.deployment.update({ where: { id: deployment.id }, data: { status: "DEPLOYING" } });
   await deployLog(ctx, "step", "Publishing to NexoraEdge edge storage…");
-  await publishFiles(db, ctx, deployment.siteId, files, deployment.owner, deployment.repo, deployment.id);
+  try {
+    await publishFiles(db, ctx, deployment.siteId, files, deployment.owner, deployment.repo, deployment.id);
+  } catch {
+    await failRemote(db, deployment.id, "Could not publish the built files atomically. The previous site version was preserved.");
+    return;
+  }
 
   const sub = await db.site.findUnique({ where: { id: deployment.siteId }, select: { subdomain: true } });
   await deployLog(ctx, "step", `Deployment READY — live at https://nexoraedge.digital/s/${sub?.subdomain ?? ""}`);
-  await db.deployment.update({
-    where: { id: deployment.id },
+  const completed = await db.deployment.updateMany({
+    where: { id: deployment.id, status: "DEPLOYING" },
     data: {
       status: "SUCCESS",
       fileCount: files.size,
@@ -529,7 +564,9 @@ async function finishRemoteSuccess(
       finishedAt: new Date(),
     },
   });
-  await db.site.update({ where: { id: deployment.siteId }, data: { status: "ACTIVE", lastError: null } }).catch(() => undefined);
+  if (completed.count === 1) {
+    await db.site.update({ where: { id: deployment.siteId }, data: { status: "ACTIVE", lastError: null } }).catch(() => undefined);
+  }
 }
 
 async function finishRemoteFailure(
@@ -667,19 +704,22 @@ async function publishFiles(
     size: file.data.length,
     data: Buffer.from(file.data).toString("base64"),
   }));
-  await db.siteFile.deleteMany({ where: { siteId } });
-  for (let i = 0; i < rows.length; i += 10) {
-    await db.siteFile.createMany({ data: rows.slice(i, i + 10) });
-  }
-  await db.site.update({
-    where: { id: siteId },
-    data: {
-      status: "ACTIVE",
-      lastError: null,
-      repoUrl: `https://github.com/${owner}/${repo}`,
-      fileCount: files.size,
-      totalSize: rows.reduce((sum, r) => sum + r.size, 0),
-    },
-  });
+  await db.$transaction(async (tx) => {
+    await tx.siteFile.deleteMany({ where: { siteId } });
+    for (let i = 0; i < rows.length; i += 10) {
+      await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
+    }
+    await tx.site.update({
+      where: { id: siteId },
+      data: {
+        status: "ACTIVE",
+        lastError: null,
+        repoUrl: `https://github.com/${owner}/${repo}`,
+        fileCount: files.size,
+        totalSize: rows.reduce((sum, r) => sum + r.size, 0),
+      },
+    });
+  }, { maxWait: 10_000, timeout: 120_000 });
+  void ctx;
   void deploymentId;
 }
