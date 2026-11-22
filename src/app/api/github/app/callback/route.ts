@@ -11,13 +11,14 @@ import { convertManifestCode, createInstallState, getInstallationAccount, Github
 export const dynamic = "force-dynamic";
 
 function errorPage(message: string): Response {
+  const safeMessage = message.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   return new Response(
     `<!doctype html><html><head><meta charset="utf-8"><title>GitHub App</title></head>` +
       `<body style="font-family:Arial,sans-serif;background:#090d18;color:#e8edf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">` +
       `<div style="text-align:center;max-width:36rem;padding:1rem"><h1 style="font-weight:500">GitHub App setup failed</h1>` +
-      `<p style="color:#9fb0d0">${message}</p>` +
+      `<p style="color:#9fb0d0">${safeMessage}</p>` +
       `<p style="color:#69789c">Go back to the NexoraEdge dashboard and try the Install button again.</p></div></body></html>`,
-    { status: 400, headers: { "content-type": "text/html; charset=utf-8" } }
+    { status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } }
   );
 }
 
