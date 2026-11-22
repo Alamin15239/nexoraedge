@@ -76,7 +76,16 @@ export async function POST(req: NextRequest) {
     }
 
     const total = round2(priced.reduce((sum, p) => sum + p.price, 0));
-    if (total > 0 && !card) return NextResponse.json({ error: "Payment details required" }, { status: 400 });
+
+    // Never mark a paid order as PAID until a real payment provider confirms it.
+    // Card-shaped input is not payment authorization; paid checkout stays closed
+    // until a gateway integration with verified server-side callbacks is added.
+    if (total > 0) {
+      return NextResponse.json(
+        { code: "PAYMENT_PROVIDER_NOT_CONFIGURED", error: "Paid checkout is temporarily unavailable while secure payment processing is being configured." },
+        { status: 503 }
+      );
+    }
 
     let orderNumber = makeOrderNumber();
     for (let i = 0; i < 10; i++) {
