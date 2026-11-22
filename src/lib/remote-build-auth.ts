@@ -3,6 +3,7 @@ export interface RemoteBuildIdentity {
   repo: string;
   branch: string;
   commitSha: string;
+  runId: bigint | null;
 }
 
 export interface GitHubActionsOidcClaims {
@@ -37,7 +38,8 @@ export function matchesRemoteBuildIdentity(
     claims.workflow_ref === expectedWorkflowRef &&
     claims.workflow === "NexoraEdge Build" &&
     claims.event_name === "workflow_dispatch" &&
+    expected.runId !== null &&
     typeof claims.run_id === "string" &&
-    /^\d+$/.test(claims.run_id)
+    claims.run_id === expected.runId.toString()
   );
 }
