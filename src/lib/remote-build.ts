@@ -410,6 +410,7 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
   });
 
   const hasEnvironment = Object.keys(environment).length > 0;
+  await ctx.db.remoteBuildSecret.deleteMany({ where: { deploymentId } });
   await ctx.db.remoteBuildSecret.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   if (hasEnvironment) {
     await ctx.db.remoteBuildSecret.upsert({
@@ -424,6 +425,7 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
         expiresAt: new Date(Date.now() + 90 * 60 * 1000),
       },
       update: {
+        runId: null,
         owner,
         repo,
         branch,
