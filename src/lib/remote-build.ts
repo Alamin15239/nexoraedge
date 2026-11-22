@@ -444,6 +444,7 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
 
   // Only non-sensitive metadata is passed as workflow input. Environment
   // values remain encrypted in NexoraEdge until the signed job claims them.
+  const dispatchRequestedAt = Date.now();
   try {
     await dispatchWorkflow(owner, repo, "nexora-build.yml", branch, {
       deployment_id: deploymentId,
@@ -456,6 +457,25 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
   } catch (error) {
     await ctx.db.remoteBuildSecret.deleteMany({ where: { deploymentId } }).catch(() => undefined);
     throw error;
+  }
+
+  // Bind the run immediately when GitHub has indexed it; status polling retries
+  // this binding if the run has not appeared yet.
+  if (hasEnvironment) {
+    const runs = await listWorkflowRunsForSha(owner, repo, dispatchCommit.sha, token).catch(() => []);
+    const dispatchedRun = runs
+      .filter((run) =>
+        run.event === "workflow_dispatch" &&
+        run.path.split("@")[0] === WORKFLOW_PATH &&
+        Date.parse(run.createdAt) >= dispatchRequestedAt - 30_000
+      )
+      .sort((a, b) => Math.abs(Date.parse(a.createdAt) - dispatchRequestedAt) - Math.abs(Date.parse(b.createdAt) - dispatchRequestedAt))[0];
+    if (dispatchedRun) {
+      await ctx.db.remoteBuildSecret.updateMany({
+        where: { deploymentId, runId: null },
+        data: { runId: BigInt(dispatchedRun.id) },
+      });
+    }
   }
 
   // 3. Marker line — the poll-driven state machine reads its timestamp.
