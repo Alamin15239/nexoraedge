@@ -144,12 +144,12 @@ jobs:
             const file = process.argv[2];
             const command = process.argv[3];
             const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+            fs.rmSync(file, { force: true });
             const result = spawnSync(command, {
               shell: true,
               stdio: "inherit",
               env: { ...process.env, ...payload.environment },
             });
-            fs.rmSync(file, { force: true });
             if (result.error) throw result.error;
             process.exit(result.status ?? 1);
             NODE
