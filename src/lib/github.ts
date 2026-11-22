@@ -206,16 +206,23 @@ export async function getRepoMeta(
   owner: string,
   repo: string,
   token: string | null
-): Promise<{ defaultBranch: string; isPrivate: boolean; exists: boolean }> {
+): Promise<{ defaultBranch: string; isPrivate: boolean; exists: boolean; owner: string; repo: string }> {
   try {
     const data = await ghJson<ApiRepo>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
       token
     );
-    return { defaultBranch: data.default_branch || "main", isPrivate: Boolean(data.private), exists: true };
+    const [canonicalOwner, canonicalRepo] = data.full_name.split("/");
+    return {
+      defaultBranch: data.default_branch || "main",
+      isPrivate: Boolean(data.private),
+      exists: true,
+      owner: canonicalOwner || owner,
+      repo: canonicalRepo || repo,
+    };
   } catch (error) {
     if (error instanceof GhError && error.status === 404) {
-      return { defaultBranch: "main", isPrivate: false, exists: false };
+      return { defaultBranch: "main", isPrivate: false, exists: false, owner, repo };
     }
     throw error;
   }
