@@ -50,7 +50,11 @@ async function log(ctx: Ctx, level: "info" | "warn" | "error" | "step", message:
 }
 
 async function setStatus(ctx: Ctx, status: DeploymentStatus, patch: Record<string, unknown> = {}) {
-  await ctx.db.deployment.update({ where: { id: ctx.opts.deploymentId }, data: { status, ...patch } });
+  const changed = await ctx.db.deployment.updateMany({
+    where: { id: ctx.opts.deploymentId, status: { not: "CANCELED" } },
+    data: { status, ...patch },
+  });
+  if (changed.count !== 1) throw new SiteError("__canceled__");
 }
 
 async function isCanceled(ctx: Ctx): Promise<boolean> {
@@ -62,12 +66,13 @@ async function isCanceled(ctx: Ctx): Promise<boolean> {
 }
 
 async function fail(ctx: Ctx, message: string) {
+  const changed = await ctx.db.deployment.updateMany({
+    where: { id: ctx.opts.deploymentId, status: { in: ["QUEUED", "BUILDING", "DEPLOYING"] } },
+    data: { status: "FAILED", error: message.slice(0, 400), finishedAt: new Date() },
+  });
+  if (changed.count !== 1) return;
   await log(ctx, "error", message, 150);
   await log(ctx, "info", "Build failed — no changes were published.", 150);
-  await setStatus(ctx, "FAILED", {
-    error: message.slice(0, 400),
-    finishedAt: new Date(),
-  });
   await ctx.db.site
     .update({ where: { id: ctx.opts.siteId }, data: { status: "FAILED", lastError: message.slice(0, 400) } })
     .catch(() => undefined);
@@ -299,29 +304,25 @@ async function publish(ctx: Ctx, files: Files): Promise<void> {
   }));
 
   await log(ctx, "step", "Publishing to NexoraEdge site storage…", 150);
-  await db.siteFile.deleteMany({ where: { siteId: opts.siteId } });
-
-  let done = 0;
-  for (let i = 0; i < rows.length; i += 10) {
-    await db.siteFile.createMany({ data: rows.slice(i, i + 10) });
-    done = Math.min(i + 10, rows.length);
-    if (i % 50 === 0 && rows.length > 20) {
-      await log(ctx, "info", `Uploaded ${done}/${rows.length} files…`, 60);
+  // Replace the published file set atomically: a failed batch must not leave
+  // customers with a partially deleted or partially uploaded site.
+  await db.$transaction(async (tx) => {
+    await tx.siteFile.deleteMany({ where: { siteId: opts.siteId } });
+    for (let i = 0; i < rows.length; i += 10) {
+      await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
     }
-    if (done % 50 === 0 && (await isCanceled(ctx))) throw new SiteError("__canceled__");
-  }
-
-  await db.site.update({
-    where: { id: opts.siteId },
-    data: {
-      status: "ACTIVE",
-      lastError: null,
-      branch: opts.branch,
-      repoUrl: `https://github.com/${opts.owner}/${opts.repo}`,
-      fileCount: files.size,
-      totalSize: rows.reduce((sum, r) => sum + r.size, 0),
-    },
-  });
+    await tx.site.update({
+      where: { id: opts.siteId },
+      data: {
+        status: "ACTIVE",
+        lastError: null,
+        branch: opts.branch,
+        repoUrl: `https://github.com/${opts.owner}/${opts.repo}`,
+        fileCount: files.size,
+        totalSize: rows.reduce((sum, r) => sum + r.size, 0),
+      },
+    });
+  }, { maxWait: 10_000, timeout: 120_000 });
 }
 
 /* ---------- main pipeline ---------- */
@@ -454,10 +455,12 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
     if (error instanceof SiteError && error.message === "__canceled__") {
       await log(ctx, "warn", "Deployment canceled by user", 100);
       await log(ctx, "info", "No changes were published.", 100);
-      await setStatus(ctx, "CANCELED", { finishedAt: new Date() });
-      await db.site
-        .update({ where: { id: opts.siteId }, data: { status: "FAILED", lastError: "Deployment canceled" } })
-        .catch(() => undefined);
+      await db.deployment.updateMany({
+        where: { id: opts.deploymentId, status: { in: ["QUEUED", "BUILDING", "DEPLOYING"] } },
+        data: { status: "CANCELED", finishedAt: new Date() },
+      });
+      // Preserve the currently published site and its health when a new
+      // deployment is canceled before the publish phase.
       return;
     }
     // Surface honest messages for known error types (GitHub refusals tell the
