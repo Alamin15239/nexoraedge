@@ -410,6 +410,20 @@ export async function startRemoteBuild(ctx: RemoteCtx, opts: DispatchOpts): Prom
   // Installing the managed workflow creates commits on the customer branch.
   // Track the exact branch head that GitHub Actions will execute.
   const dispatchCommit = await getLatestCommit(owner, repo, branch, token);
+  const [verifiedWorkflow, verifiedPatch] = await Promise.all([
+    getFileContents(owner, repo, WORKFLOW_PATH, dispatchCommit.sha, token),
+    getFileContents(owner, repo, PATCH_PATH, dispatchCommit.sha, token),
+  ]);
+  if (
+    !verifiedWorkflow ||
+    !verifiedPatch ||
+    atobSafe(verifiedWorkflow.content) !== workflow ||
+    atobSafe(verifiedPatch.content) !== patch
+  ) {
+    throw new SiteError(
+      "The managed NexoraEdge build workflow changed during deployment setup. No environment values were released; retry the deployment."
+    );
+  }
   await ctx.db.deployment.update({
     where: { id: deploymentId },
     data: { commitSha: dispatchCommit.sha, commitMessage: dispatchCommit.message },
