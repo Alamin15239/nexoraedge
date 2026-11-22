@@ -1,15 +1,15 @@
 /* Seed NexoraEdge demo data into the configured PostgreSQL database. */
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
 import { randomBytes, scryptSync } from "crypto";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is required to seed NexoraEdge");
 }
-const pool = new Pool({ connectionString, max: 2 });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+const prisma = new PrismaClient({
+  adapter: new PrismaNeon({ connectionString, connectionTimeoutMillis: 10_000 }),
+});
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
@@ -158,5 +158,4 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
-    await pool.end();
   });
