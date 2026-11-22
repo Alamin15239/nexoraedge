@@ -75,3 +75,10 @@ jobs:
 
       - name: Type-check application source
         run: bun run typecheck
+
+      - name: Build production application
+        env:
+          # Build-time placeholders only. Production credentials are never exposed to CI.
+          DATABASE_URL: "postgresql://ci:ci@127.0.0.1:5432/nexora_ci"
+          AUTH_SECRET: "ci-only-build-secret-not-for-production-use"
+        run: bun run build
