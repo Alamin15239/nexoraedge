@@ -26,12 +26,14 @@ import {
   dispatchWorkflow,
   getArtifactZip,
   getFileContents,
+  getLatestCommit,
   getRunJobs,
   listRunArtifacts,
   listWorkflowRunsForSha,
   putFileContents,
 } from "@/lib/github";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
+import { encryptSecret } from "@/lib/secrets";
 
 export const WORKFLOW_PATH = ".github/workflows/nexora-build.yml";
 export const PATCH_PATH = ".github/nexora-patch-export.cjs";
@@ -70,8 +72,13 @@ on:
         description: "Patch next config for static export"
         required: false
         default: "false"
+      environment_enabled:
+        description: "Whether a one-time environment bundle is available"
+        required: false
+        default: "false"
 permissions:
   contents: read
+  id-token: write
 concurrency:
   group: nexora-edge-\${{ github.event.inputs.deployment_id }}
   cancel-in-progress: false
@@ -89,6 +96,39 @@ jobs:
       - name: Patch Next.js for static export
         if: \${{ github.event.inputs.next_export == 'true' }}
         run: node .github/nexora-patch-export.cjs
+      - name: Load encrypted deployment environment
+        if: \${{ github.event.inputs.environment_enabled == 'true' }}
+        env:
+          NEXORA_DEPLOYMENT_ID: \${{ github.event.inputs.deployment_id }}
+        run: |
+          set -euo pipefail
+          OIDC_RESPONSE=$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://nexoraedge-remote-build")
+          OIDC_TOKEN=$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.value)' "$OIDC_RESPONSE")
+          RESPONSE_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
+          trap 'rm -f "$RESPONSE_FILE"' EXIT
+          curl --fail --silent --show-error \
+            -X POST "https://nexoraedge.digital/api/internal/remote-build-secrets" \
+            -H "Authorization: Bearer $OIDC_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "{\"deploymentId\":\"$NEXORA_DEPLOYMENT_ID\"}" \
+            -o "$RESPONSE_FILE"
+          node - "$RESPONSE_FILE" <<'NODE'
+          const fs = require("fs");
+          const crypto = require("crypto");
+          const payload = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          const env = payload.environment;
+          if (!env || typeof env !== "object" || Array.isArray(env)) throw new Error("Invalid environment response");
+          for (const [key, raw] of Object.entries(env)) {
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error("Invalid environment key");
+            const value = String(raw);
+            const escaped = value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+            process.stdout.write("::add-mask::" + escaped + "\n");
+            const delimiter = "NEXORA_" + crypto.randomBytes(16).toString("hex");
+            fs.appendFileSync(process.env.GITHUB_ENV, key + "<<" + delimiter + "\n" + value + "\n" + delimiter + "\n");
+          }
+          NODE
       - name: Build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
