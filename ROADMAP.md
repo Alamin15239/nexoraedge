@@ -13,12 +13,15 @@ Nexora is a provider-neutral hosting control panel. Customers manage websites, d
 
 ## Current verified status (2026-11-22)
 
-- AWS- and Cloudflare-specific application code and configuration have been removed from the audited application/deployment surfaces.
-- `package-lock.json` is committed on `main`; GitHub Actions clean install and focused credential/workflow security tests pass.
-- Vercel production deployment for commit `472d5e9f8e14fdef0ef8d2808de6163144137307` is `READY` on `nexoraedge.digital`.
-- The production build verified Prisma migration history and reported no pending migrations; no destructive database operation was run.
+- AWS- and Cloudflare-specific application code/configuration have been removed from the audited application and deployment surfaces; continue checking for stragglers before launch.
+- `package-lock.json` is committed on `main`; GitHub Actions clean install, encrypted-credential tests, remote-build workflow/OIDC tests, static-site security tests, TypeScript type-check, and the full Next.js production build pass on commit `d2efaa259da37c940b4d2074407752d9be347c95`.
+- The custom domains `nexoraedge.digital` and `www.nexoraedge.digital` are verified in Vercel and currently alias to a READY production deployment built from older commit `15895cc95bb47c054024682f2076feab47ddef92`. They have not yet been moved to the latest `main` commit.
+- A production deployment of a later commit previously failed during Next.js type-checking due to a BigInt literal in a test script. That source issue is fixed and the current CI production build passes.
+- A new production deployment for the current `main` commit is blocked by Vercel's free-tier daily deployment quota (HTTP 402, `api-deployments-free-per-day`). Do not claim the current commit is deployed; retry only after quota reset or after the account owner resolves the Vercel plan limit.
+- The last successful production build verified Prisma migration history and reported no pending migrations. No destructive database operation was run.
+- `AUTH_SECRET` and Neon database variables are configured in Vercel. `RESEND_API_KEY` and `RESEND_FROM_EMAIL` are not configured, so account verification and password-reset delivery are not ready for customer use.
 - Remote builds remain blocked when site environment variables are configured until secure secret delivery is implemented and tested.
-- Paid checkout/payment activation is intentionally on hold; do not enable or alter it as part of unrelated work.
+- Paid checkout/payment activation remains on hold; do not enable it as part of unrelated work.
 
 ## Delivery phases
 
