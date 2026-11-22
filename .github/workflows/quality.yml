@@ -62,5 +62,8 @@ jobs:
       - name: Test remote build workflow security
         run: bun run test:workflow
 
+      - name: Test remote build OIDC identity binding
+        run: bun run test:remote-auth
+
       - name: Type-check application source
         run: bun run typecheck
