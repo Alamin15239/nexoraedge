@@ -91,11 +91,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install dependencies in isolated container
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            node:20-bookworm bash -c "npm install --no-audit --no-fund"
       - name: Patch Next.js for static export
         if: \${{ github.event.inputs.next_export == 'true' }}
-        run: node .github/nexora-patch-export.cjs
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            node:20-bookworm node .github/nexora-patch-export.cjs
       - name: Load encrypted deployment environment
         if: \${{ github.event.inputs.environment_enabled == 'true' }}
         env:
@@ -130,34 +138,27 @@ jobs:
           fs.writeFileSync(process.argv[2], JSON.stringify({ environment: env }), { mode: 0o600 });
           NODE
       - name: Build
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-          CI: "true"
         run: |
+          set -euo pipefail
           CMD="\${{ github.event.inputs.build_command }}"
           ENV_FILE="$RUNNER_TEMP/nexora-env-$GITHUB_RUN_ID.json"
+          trap 'rm -f "$ENV_FILE"' EXIT
+          # The OIDC token is needed only by the trusted exchange step above.
+          # Never pass runner identity credentials into the customer build container.
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN GITHUB_TOKEN GH_TOKEN || true
           if [ -f "$ENV_FILE" ]; then
-            trap 'rm -f "$ENV_FILE"' EXIT
-            node - "$ENV_FILE" "$CMD" <<'NODE'
-            const fs = require("fs");
-            const { spawnSync } = require("child_process");
-            const file = process.argv[2];
-            const command = process.argv[3];
-            const payload = JSON.parse(fs.readFileSync(file, "utf8"));
-            fs.rmSync(file, { force: true });
-            const result = spawnSync(command, {
-              shell: true,
-              stdio: "inherit",
-              env: { ...process.env, ...payload.environment },
-            });
-            if (result.error) throw result.error;
-            process.exit(result.status ?? 1);
-            NODE
-          elif [ -n "$CMD" ]; then
-            echo "NexoraEdge build command: $CMD"
-            eval "$CMD"
+            docker run --rm --user "$(id -u):$(id -g)" \
+              --env-file "$ENV_FILE" \
+              -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+              -e NEXT_TELEMETRY_DISABLED=1 -e CI=true \
+              -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+              node:20-bookworm bash -c "$CMD"
           else
-            npm run build
+            docker run --rm --user "$(id -u):$(id -g)" \
+              -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+              -e NEXT_TELEMETRY_DISABLED=1 -e CI=true \
+              -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+              node:20-bookworm bash -c "$CMD"
           fi
       - name: Resolve output directory
         id: out
