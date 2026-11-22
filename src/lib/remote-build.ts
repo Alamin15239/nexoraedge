@@ -102,6 +102,7 @@ jobs:
           NEXORA_DEPLOYMENT_ID: \${{ github.event.inputs.deployment_id }}
         run: |
           set -euo pipefail
+          umask 077
           OIDC_RESPONSE=$(curl --fail --silent --show-error \
             -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://nexoraedge-remote-build")
