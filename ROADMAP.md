@@ -9,7 +9,7 @@ Nexora is a provider-neutral hosting control panel. Customers manage websites, d
 - **Control plane:** Nexora Next.js application and PostgreSQL database.
 - **Database:** Neon PostgreSQL, with a deliberate migration plan for existing customer records.
 - **Provider boundaries:** keep provider credentials server-side and expose a stable internal hosting-provider interface.
-- **Explicit exclusions:** no direct AWS or Cloudflare integrations, SDKs, infrastructure, DNS, storage, or deployment dependencies in Nexora.
+- **Provider scope:** keep integrations limited to the selected application-hosting platform and isolate provider-specific behavior behind internal services.
 
 ## Delivery phases
 
@@ -77,7 +77,7 @@ Nexora is a provider-neutral hosting control panel. Customers manage websites, d
 1. Resolve the current npm install failure in Vercel.
 2. Run a full dependency/build audit and add a lockfile.
 3. Audit Prisma schema, migrations, and PostgreSQL-dependent application code.
-4. Audit the repository for any remaining direct AWS or Cloudflare references.
+4. Verify provider-neutral application boundaries and remove obsolete infrastructure assumptions.
 5. Implement and test the Vercel deployment lifecycle in Nexora's customer panel.
 
 ## Working rules
