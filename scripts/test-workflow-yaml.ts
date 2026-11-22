@@ -1,6 +1,7 @@
 /* Validate that remote builds never transport environment values through
    workflow_dispatch inputs or workflow-run metadata. */
 import { parse } from "yaml";
+import { readFileSync } from "node:fs";
 import { workflowYaml } from "../src/lib/remote-build.ts";
 
 const yaml = workflowYaml();
@@ -44,5 +45,16 @@ if (!yaml.includes('delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN')) throw new
 if (!yaml.includes("for attempt in $(seq 1 30)")) throw new Error("workflow run binding retry is missing");
 if (!steps.includes("Patch Next.js for static export")) throw new Error("static-export patch step missing");
 if (!steps.includes("Build")) throw new Error("build step missing");
+
+const qualityWorkflow = parse(readFileSync(".github/workflows/quality.yml", "utf8"));
+const qualitySteps = qualityWorkflow.jobs?.checks?.steps ?? [];
+const checkout = qualitySteps.find((step: { name?: string }) => step.name === "Check out repository");
+if (checkout?.with?.["persist-credentials"] !== false) {
+  throw new Error("quality workflow must not persist GitHub credentials into the checkout");
+}
+const lockfileCommit = qualitySteps.find((step: { name?: string }) => step.name === "Commit refreshed lockfile on main");
+if (!lockfileCommit?.env?.GH_TOKEN || !String(lockfileCommit.run).includes("http.https://github.com/.extraheader")) {
+  throw new Error("lockfile write permission must be scoped to the commit step");
+}
 
 console.log("WORKFLOW YAML OK; ENVIRONMENT VALUES USE VERIFIED OIDC EXCHANGE");
