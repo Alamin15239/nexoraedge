@@ -121,7 +121,7 @@ jobs:
           const env = payload.environment;
           if (!env || typeof env !== "object" || Array.isArray(env)) throw new Error("Invalid environment response");
           for (const [key, raw] of Object.entries(env)) {
-            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) || key === "NODE_OPTIONS") {
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) || ["NODE_OPTIONS", "__proto__", "constructor", "prototype"].includes(key)) {
               throw new Error("Invalid or reserved environment key");
             }
             const value = String(raw);
