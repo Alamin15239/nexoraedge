@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
+import { getUserToken } from "@/lib/github";
+import { cancelRemoteBuild } from "@/lib/remote-build";
 
 export const dynamic = "force-dynamic";
 
-const ACTIVE = new Set(["QUEUED", "BUILDING", "DEPLOYING"]);
+const ACTIVE = ["QUEUED", "BUILDING"] as const;
 
 /** Cancel an in-flight deployment. The runner checks between stages and aborts. */
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -16,12 +18,22 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
   const db = getDb();
   await ensureSitesSchema(db);
 
-  const deployment = await db.deployment.findFirst({ where: { id, userId: sessionUser.id } });
-  if (!deployment) return NextResponse.json({ error: "Deployment not found" }, { status: 404 });
-  if (!ACTIVE.has(deployment.status)) {
-    return NextResponse.json({ error: `Deployment already ${deployment.status.toLowerCase()}` }, { status: 409 });
+  const changed = await db.deployment.updateMany({
+    where: { id, userId: sessionUser.id, status: { in: [...ACTIVE] } },
+    data: { status: "CANCELED", finishedAt: new Date() },
+  });
+  if (changed.count !== 1) {
+    const current = await db.deployment.findFirst({
+      where: { id, userId: sessionUser.id },
+      select: { status: true },
+    });
+    if (!current) return NextResponse.json({ error: "Deployment not found" }, { status: 404 });
+    return NextResponse.json({ error: `Deployment already ${current.status.toLowerCase()}` }, { status: 409 });
   }
 
-  await db.deployment.update({ where: { id }, data: { status: "CANCELED", finishedAt: new Date() } });
+  // Stop the matching GitHub Actions run when this was a remote build.
+  // The database cancellation is authoritative even if GitHub is unavailable.
+  const token = await getUserToken(db, sessionUser.id).catch(() => null);
+  void cancelRemoteBuild(db, id, token).catch(() => undefined);
   return NextResponse.json({ ok: true, status: "CANCELED" });
 }
