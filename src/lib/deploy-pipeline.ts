@@ -20,6 +20,7 @@ import {
   planBuildForFramework,
   startRemoteBuild,
 } from "@/lib/remote-build";
+import { decryptSecret } from "@/lib/secrets";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -400,17 +401,16 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
           );
         }
         const plan = planBuildForFramework(framework.label, deps);
-        // Build-time environment variables (Vercel-style) travel to the
-        // GitHub Actions build — values stay in the application database and dispatch payload.
+        // Decrypt configured values only in memory. The remote-build service
+        // encrypts the bundle at rest and releases it once to the matching
+        // GitHub Actions job through a verified OIDC identity.
         const envRows = await db.siteEnvVar.findMany({ where: { siteId: opts.siteId } });
-        if (envRows.length > 0) {
-          // GitHub Actions dispatch inputs are exposed in workflow-run metadata.
-          // Until encrypted repository-secret delivery is implemented, do not
-          // transmit any configured value (secret or otherwise).
-          throw new SiteError(
-            "This deployment has environment variables configured, but secure delivery to the remote build runner is not enabled yet. No environment-variable values were sent to GitHub Actions."
-          );
-        }
+        const environment = Object.fromEntries(
+          envRows.map((variable) => [
+            variable.key,
+            variable.isSecret ? decryptSecret(variable.value) : variable.value,
+          ])
+        );
         await startRemoteBuild(
           { db: ctx.db, deploymentId: ctx.opts.deploymentId },
           {
@@ -421,6 +421,7 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
             commitSha: commit.sha,
             token: opts.token,
             plan,
+            environment,
           }
         );
         // Build runs remotely now; the status endpoints drive it forward.
