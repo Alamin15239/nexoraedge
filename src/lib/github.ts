@@ -386,6 +386,8 @@ export interface GhRun {
   htmlUrl: string;
   runNumber: number;
   createdAt: string;
+  event: string;
+  path: string;
 }
 
 export async function listWorkflowRunsForSha(
@@ -402,6 +404,8 @@ export async function listWorkflowRunsForSha(
       html_url: string;
       run_number: number;
       created_at: string;
+      event: string;
+      path: string;
     }>;
   }>(
     `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=10`,
@@ -414,6 +418,8 @@ export async function listWorkflowRunsForSha(
     htmlUrl: r.html_url,
     runNumber: r.run_number,
     createdAt: r.created_at,
+    event: r.event,
+    path: r.path,
   }));
 }
 
