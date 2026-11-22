@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -80,7 +80,6 @@ model Site {
   branch    String   @default("main")
   fileCount Int      @default(0)
   totalSize Int      @default(0)
-  // ACTIVE | FAILED | BUILDING
   status    String   @default("ACTIVE")
   lastError String?
   createdAt DateTime @default(now())
@@ -93,18 +92,13 @@ model Site {
   @@index([userId])
 }
 
-// Custom domains (Vercel-style): domains registered elsewhere, pointed at
-// NexoraEdge via DNS records and verified automatically with DoH lookups.
-// PENDING → VERIFIED (DNS records resolve) → ACTIVE (real traffic served).
 model SiteDomain {
   id                String    @id @default(cuid())
   siteId            String
   userId            String
   domain            String    @unique
-  // PENDING | VERIFIED | ACTIVE | FAILED
   status            String    @default("PENDING")
   verificationToken String
-  // How the domain was verified: CNAME | TXT
   recordType        String?
   dnsError          String?
   lastCheckedAt     DateTime?
@@ -115,7 +109,6 @@ model SiteDomain {
   @@index([userId])
 }
 
-// Per-site environment variables (Vercel-style), injected into remote builds.
 model SiteEnvVar {
   id        String   @id @default(cuid())
   siteId    String
@@ -139,7 +132,6 @@ model SiteFile {
   @@unique([siteId, path])
 }
 
-// Vercel-style deployments: one row per deploy attempt, with a streaming log.
 model Deployment {
   id            String    @id @default(cuid())
   userId        String
@@ -150,7 +142,6 @@ model Deployment {
   branch        String
   commitSha     String?
   commitMessage String?
-  // QUEUED | BUILDING | DEPLOYING | SUCCESS | FAILED | CANCELED
   status        String    @default("QUEUED")
   error         String?
   fileCount     Int       @default(0)
@@ -168,7 +159,6 @@ model Deployment {
 model DeploymentLog {
   id           Int        @id @default(autoincrement())
   deploymentId String
-  // info | warn | error | step
   level        String     @default("info")
   message      String
   createdAt    DateTime   @default(now())
@@ -176,7 +166,6 @@ model DeploymentLog {
   @@index([deploymentId])
 }
 
-// Optional per-user GitHub personal access token (enables private repos + higher rate limits).
 model GithubToken {
   userId    String   @id
   token     String
@@ -184,8 +173,6 @@ model GithubToken {
   createdAt DateTime @default(now())
 }
 
-// GitHub App installation (Vercel-style flow): the user installs the
-// NexoraEdge GitHub App on their account/repos — no PAT required.
 model GithubInstallation {
   userId         String   @id
   installationId String   @unique
@@ -193,10 +180,6 @@ model GithubInstallation {
   createdAt      DateTime @default(now())
 }
 
-// The platform's GitHub App credentials — created AUTOMATICALLY via GitHub's
-// manifest flow (first "Install" click creates the app and POSTs the
-// credentials back). Singleton row. createdBy = the user that ran the
-// manifest flow, used to bind stateless setup redirects.
 model GithubAppConfig {
   id            String   @id @default(cuid())
   appId         String   @unique

@@ -1,15 +1,15 @@
-/* Seed NexoraEdge: admin account + demo customers, orders and invoices
-   Local Node only (better-sqlite3 driver adapter; production D1 is seeded
-   via d1-seed.sql instead — the engine-less client requires an adapter). */
+/* Seed NexoraEdge demo data into the configured PostgreSQL database. */
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { PrismaBetterSQLite3 } from "@prisma/adapter-better-sqlite3";
+import { Pool } from "pg";
 import { randomBytes, scryptSync } from "crypto";
 
-const prisma = new PrismaClient({
-  adapter: new PrismaBetterSQLite3({
-    url: process.env.DATABASE_URL || "file:./db/custom.db",
-  }),
-});
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("DATABASE_URL is required to seed NexoraEdge");
+}
+const pool = new Pool({ connectionString, max: 2 });
+const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
@@ -38,8 +38,10 @@ const TLD_PRICES: Record<string, number> = {
 };
 
 async function main() {
-  // Set ADMIN_PASSWORD env var when seeding a production database.
-  const adminPassword = process.env.ADMIN_PASSWORD || "NexoraAdmin2026!";
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminPassword) {
+    throw new Error("Set ADMIN_PASSWORD explicitly before creating the admin account");
+  }
   const existingAdmin = await prisma.user.findUnique({
     where: { email: "admin@nexoraedge.digital" },
   });
@@ -51,6 +53,7 @@ async function main() {
         name: "NexoraEdge Admin",
         password: hashPassword(adminPassword),
         role: "ADMIN",
+        emailVerifiedAt: new Date(),
       },
     });
     console.log("Created admin: admin@nexoraedge.digital");
@@ -58,16 +61,13 @@ async function main() {
     console.log("Admin already exists, skipping admin creation");
   }
 
-  // Set SEED_DEMO=false to skip the 4 demo customers and 10 demo orders
-  // (recommended for a production database).
   if (process.env.SEED_DEMO === "false") {
     console.log("SEED_DEMO=false, skipping demo data");
     return;
   }
 
-  const invoiceCount = await prisma.invoice.count();
-  if (invoiceCount > 0) {
-    console.log("Demo data already present, skipping demo seed");
+  if (await prisma.invoice.count() > 0) {
+    console.log("Invoice data already present, skipping demo seed");
     return;
   }
 
@@ -80,16 +80,15 @@ async function main() {
 
   const password = hashPassword("Customer123!");
   const users: { id: string }[] = [];
-  for (const c of demoCustomers) {
-    const u = await prisma.user.upsert({
-      where: { email: c.email },
+  for (const customer of demoCustomers) {
+    const user = await prisma.user.upsert({
+      where: { email: customer.email },
       update: {},
-      create: { email: c.email, name: c.name, password, role: "CUSTOMER" },
+      create: { email: customer.email, name: customer.name, password, role: "CUSTOMER" },
     });
-    users.push(u);
+    users.push(user);
   }
 
-  // 6 months of demo orders
   const now = new Date();
   let seq = 1;
   const demos: { userIndex: number; monthsAgo: number; kind: "HOSTING" | "DOMAIN"; plan?: string; tld?: string; domain: string }[] = [
@@ -105,29 +104,28 @@ async function main() {
     { userIndex: 2, monthsAgo: 0, kind: "HOSTING", plan: "starter", domain: "lenatests.site" },
   ];
 
-  for (const d of demos) {
+  for (const demo of demos) {
     const created = new Date(now);
-    created.setMonth(created.getMonth() - d.monthsAgo);
+    created.setMonth(created.getMonth() - demo.monthsAgo);
     created.setDate(Math.max(1, created.getDate() - 3));
-
     const renews = new Date(created);
     renews.setMonth(renews.getMonth() + 12);
-
-    const price =
-      d.kind === "HOSTING" ? PLAN_PRICES[d.plan!] * 12 : TLD_PRICES[d.tld!];
+    const price = demo.kind === "HOSTING"
+      ? PLAN_PRICES[demo.plan!] * 12
+      : TLD_PRICES[demo.tld!];
 
     const order = await prisma.order.create({
       data: {
         orderNumber: orderNumber(),
-        userId: users[d.userIndex].id,
+        userId: users[demo.userIndex].id,
         total: Math.round(price * 100) / 100,
         status: "PAID",
         createdAt: created,
         items: {
           create: {
-            productType: d.kind,
-            productName: d.kind === "HOSTING" ? PLAN_NAMES[d.plan!] : d.domain,
-            plan: d.kind === "HOSTING" ? d.plan : null,
+            productType: demo.kind,
+            productName: demo.kind === "HOSTING" ? PLAN_NAMES[demo.plan!] : demo.domain,
+            plan: demo.kind === "HOSTING" ? demo.plan : null,
             termMonths: 12,
             price: Math.round(price * 100) / 100,
             status: "ACTIVE",
@@ -141,7 +139,7 @@ async function main() {
     await prisma.invoice.create({
       data: {
         number: invoiceNumber(seq++, created.getFullYear()),
-        userId: users[d.userIndex].id,
+        userId: users[demo.userIndex].id,
         orderId: order.id,
         amount: order.total,
         status: "PAID",
@@ -154,8 +152,11 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => {
+    await prisma.$disconnect();
+    await pool.end();
+  });

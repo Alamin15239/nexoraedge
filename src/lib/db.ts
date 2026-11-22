@@ -1,20 +1,32 @@
-/* SQLite database (better-sqlite3 driver adapter) — the platform's single
-   database, in production and local development alike.
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import { Pool } from "pg";
 
-   Singleton: one better-sqlite3 handle per process (SQLite prefers a single
-   writer; the file must live on persistent storage in production). */
-import { PrismaClient } from '@prisma/client'
-import { PrismaBetterSQLite3 } from '@prisma/adapter-better-sqlite3'
+type PrismaGlobal = typeof globalThis & {
+  nexoraPrisma?: PrismaClient;
+  nexoraPgPool?: Pool;
+};
 
-let db: PrismaClient | null = null
+const prismaGlobal = globalThis as PrismaGlobal;
 
 export function getDb(): PrismaClient {
-  db ??= new PrismaClient({
-    adapter: new PrismaBetterSQLite3({
-      // Production and local development both use DATABASE_URL.
-      url: process.env.DATABASE_URL ?? 'file:./db/custom.db',
-    }),
-  }) as PrismaClient
-  return db
-}
+  if (!prismaGlobal.nexoraPrisma) {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL must be configured with a PostgreSQL connection string");
+    }
 
+    const pool = prismaGlobal.nexoraPgPool ??= new Pool({
+      connectionString,
+      max: 5,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
+
+    prismaGlobal.nexoraPrisma = new PrismaClient({
+      adapter: new PrismaPg(pool),
+    });
+  }
+
+  return prismaGlobal.nexoraPrisma;
+}

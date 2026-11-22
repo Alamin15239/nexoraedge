@@ -1,21 +1,43 @@
-# NexoraEdge — email authentication setup
+# NexoraEdge — Vercel and PostgreSQL setup
 
-Configure these environment variables in the application hosting environment:
+## Runtime
 
-- `RESEND_API_KEY`: your Resend API key.
-- `RESEND_FROM_EMAIL`: a sender verified in Resend, e.g. `NexoraEdge <no-reply@nexoraedge.digital>`.
-- `AUTH_SECRET`: a long, random secret used to sign sessions.
+- Vercel framework: Next.js
+- Node.js: 22.x
+- Database: managed PostgreSQL
+- Prisma migrations are versioned under `prisma/migrations`.
 
-The sending domain must be verified in Resend before using its address as the sender. Redeploy the application after changing environment variables.
+## Required Vercel environment variables
 
-## Database setup
+Configure these for Production, Preview, and Development as appropriate:
 
-Run the Prisma migrations or the project's database initialization process against the configured `DATABASE_URL`. Do not use the retired platform-specific SQL migration files.
+- `DATABASE_URL`: PostgreSQL connection string. Use the provider's pooled connection URL for serverless application traffic. Keep credentials private.
+- `AUTH_SECRET`: long random secret used to sign session cookies.
 
-## User flows
+Optional email delivery:
 
-- Signup sends a 24-hour email-verification link. No session is issued until verified.
-- Sign-in blocks unverified accounts and offers resend verification.
-- Verification links are one-time-use.
-- Password reset links expire after one hour and are one-time-use.
-- Password reset increments the session version, invalidating existing sessions.
+- `RESEND_API_KEY`
+- `RESEND_FROM_EMAIL`: a sender address verified by your email provider.
+
+## Provision and migrate the database
+
+1. Create a managed PostgreSQL database (for example, Neon, Supabase, or another PostgreSQL provider).
+2. Add its pooled connection URL as `DATABASE_URL` in Vercel.
+3. Run `npm run db:migrate:deploy` against that database before sending production traffic.
+4. Generate a strong `AUTH_SECRET` and configure it in Vercel.
+5. Redeploy after the environment variables and migration are ready.
+
+For local development, copy `.env.example` to `.env.local`, set a PostgreSQL URL, then run `npm install`, `npm run db:migrate`, and `npm run dev`.
+
+## Existing SQLite data
+
+This migration creates the PostgreSQL schema; it does not copy records from an existing SQLite database. Export/import existing users, orders, invoices, sites, deployment history, GitHub installations, and encrypted credentials before switching production traffic. Do not run a destructive reset against a database containing customer data.
+
+## Database operations
+
+- `npm run db:generate`: generate the Prisma client.
+- `npm run db:migrate`: create/apply a development migration.
+- `npm run db:migrate:deploy`: apply committed migrations in deployment/production environments.
+- `npm run db:push`: synchronize a development schema without creating a migration.
+
+Do not run database DDL from application requests. Vercel functions are ephemeral; the application uses a small per-instance PostgreSQL connection pool.
