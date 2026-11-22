@@ -192,3 +192,13 @@ model GithubAppConfig {
   createdBy     String?
   createdAt     DateTime @default(now())
 }
+
+
+model RateLimit {
+  key             String   @id
+  count           Int      @default(0)
+  windowStartedAt DateTime
+  updatedAt       DateTime @updatedAt
+
+  @@index([updatedAt])
+}

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
 import { issueAuthEmailToken, EmailDeliveryError } from "@/lib/email";
+import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 
 const schema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(60),
@@ -18,6 +19,10 @@ export async function POST(req: NextRequest) {
     }
     const { name, email, password } = parsed.data;
     const db = getDb();
+    const ip = getClientAddress(req.headers);
+    if (!(await consumeRateLimit(db, "register-ip", ip, 10, 60 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many registration attempts. Please try again later." }, { status: 429, headers: { "Retry-After": "3600" } });
+    }
     const user = await db.user.create({
       data: { name, email, password: hashPassword(password), role: "CUSTOMER" },
       select: { id: true, email: true, name: true },
