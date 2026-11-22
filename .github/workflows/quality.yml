@@ -32,7 +32,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Generate or refresh npm lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: npm install --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
       - name: Commit refreshed lockfile on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -54,7 +54,7 @@ jobs:
           fi
 
       - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Test encrypted credential storage
         run: bun run test:secrets
