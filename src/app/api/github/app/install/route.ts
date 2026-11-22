@@ -29,9 +29,14 @@ export async function GET(req: NextRequest) {
   if (live) {
     const state = await createInstallState(sessionUser.id);
     return NextResponse.redirect(
-      `https://github.com/settings/apps/${live.slug}`,
+      `https://github.com/apps/${live.slug}/installations/new?state=${encodeURIComponent(state)}`,
       302
     );
+  }
+
+  // Creating the shared platform GitHub App is an administrator operation.
+  if (sessionUser.role !== "ADMIN") {
+    return NextResponse.json({ error: "Only an administrator can initialize the NexoraEdge GitHub App." }, { status: 403 });
   }
 
   // No (live) app: GitHub requires the manifest as a POSTed form field —
