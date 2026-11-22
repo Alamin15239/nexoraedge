@@ -27,7 +27,9 @@ if (!yaml.includes("node:20-bookworm")) throw new Error("isolated Node build con
 if (!yaml.includes("delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_URL") || !yaml.includes("delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN")) {
   throw new Error("GitHub OIDC credentials must not enter the customer build container");
 }
-if (!yaml.includes('args.push("--env", key + "=" + String(value))')) throw new Error("build environment must be passed only to the isolated container");
+if (!yaml.includes('runnerEnv[key] = String(value)') || !yaml.includes('args.push("--env", key)')) {
+  throw new Error("build environment must be passed only to the isolated container");
+}
 if (!yaml.includes('delete runnerEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN')) throw new Error("OIDC token must be removed before spawning customer build code");
 if (!yaml.includes("for attempt in $(seq 1 30)")) throw new Error("workflow run binding retry is missing");
 if (!steps.includes("Patch Next.js for static export")) throw new Error("static-export patch step missing");
