@@ -393,7 +393,8 @@ function b64urlDecodeRaw(value: string): string {
 }
 
 async function hmac(payload: string): Promise<string> {
-  const secret = getRuntimeEnv("AUTH_SECRET") ?? "nexora-local-development-secret";
+  const secret = getRuntimeEnv("AUTH_SECRET");
+  if (!secret) throw new Error("AUTH_SECRET must be configured before GitHub App setup.");
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret) as unknown as ArrayBuffer,
