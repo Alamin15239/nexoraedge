@@ -171,6 +171,7 @@ model DeploymentLog {
 model RemoteBuildSecret {
   id              String     @id @default(cuid())
   deploymentId    String     @unique
+  runId           BigInt?    @unique
   owner           String
   repo            String
   branch          String
