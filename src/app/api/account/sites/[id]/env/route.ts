@@ -26,7 +26,8 @@ function toEnvVarItem(v: {
     id: v.id,
     siteId: v.siteId,
     key: v.key,
-    value: v.value,
+    // Secret values are write-only: never return them to browser clients.
+    value: v.isSecret ? "" : v.value,
     isSecret: v.isSecret,
     createdAt: v.createdAt.toISOString(),
     updatedAt: v.updatedAt.toISOString(),
