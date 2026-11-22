@@ -415,8 +415,8 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
           { db: ctx.db, deploymentId: ctx.opts.deploymentId },
           {
             deploymentId: ctx.opts.deploymentId,
-            owner: opts.owner,
-            repo: opts.repo,
+            owner: meta.owner,
+            repo: meta.repo,
             branch: opts.branch,
             commitSha: commit.sha,
             token: opts.token,
