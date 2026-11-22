@@ -16,7 +16,8 @@
     "postinstall": "prisma generate",
     "test:secrets": "bun scripts/test-secrets.ts",
     "test:workflow": "bun scripts/test-workflow-yaml.ts",
-    "test:remote-auth": "bun scripts/test-remote-build-auth.ts"
+    "test:remote-auth": "bun scripts/test-remote-build-auth.ts",
+    "test:site-serving": "bun scripts/test-site-serving-security.ts"
   },
   "engines": {
     "node": "22.x"
