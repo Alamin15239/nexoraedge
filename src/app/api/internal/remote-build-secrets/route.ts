@@ -73,8 +73,9 @@ export async function POST(req: NextRequest) {
       if (
         !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
         /^(GITHUB_|RUNNER_|ACTIONS_)/i.test(key) ||
-        key === "NODE_OPTIONS" ||
-        typeof value !== "string"
+        ["NODE_OPTIONS", "__proto__", "constructor", "prototype"].includes(key) ||
+        typeof value !== "string" ||
+        value.includes("\0")
       ) {
         throw new Error("Invalid environment entry");
       }
