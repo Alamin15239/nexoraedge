@@ -112,6 +112,79 @@ export async function listVercelProjects(search?: string): Promise<VercelProject
 }
 
 /** Creates a project inside Nexora's Vercel team, linked to a GitHub repository. */
+/** Creates an unlinked project. Customer source remains in Nexora's GitHub integration. */
+export async function createVercelStandaloneProject(input: {
+  name: string;
+  framework?: string | null;
+  rootDirectory?: string | null;
+}): Promise<VercelProject> {
+  const name = input.name.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
+  if (!name) throw new VercelProviderError("A valid Vercel project name is required.");
+  const body: Record<string, unknown> = { name };
+  if (input.framework) body.framework = input.framework;
+  if (input.rootDirectory) body.rootDirectory = input.rootDirectory;
+  return request<VercelProject>("/v11/projects", { method: "POST", body: JSON.stringify(body) });
+}
+
+export interface VercelStaticFile {
+  path: string;
+  content: Uint8Array;
+}
+
+/**
+ * Creates a static deployment from Nexora-built output. Files are sent inline
+ * so no Vercel Git integration or customer Vercel account is required.
+ * This first safe path intentionally caps payload size; larger uploads use
+ * Vercel's separate file-upload endpoint and are added in a later iteration.
+ */
+export async function createVercelStaticDeployment(input: {
+  projectId: string;
+  projectName: string;
+  files: VercelStaticFile[];
+  target?: "production" | "preview";
+}): Promise<VercelDeployment> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(input.projectId)) {
+    throw new VercelProviderError("Invalid Vercel project identifier.");
+  }
+  const projectName = input.projectName.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
+  if (!projectName) throw new VercelProviderError("A valid project name is required.");
+  if (!Array.isArray(input.files) || input.files.length === 0 || input.files.length > 100) {
+    throw new VercelProviderError("A deployment must contain between 1 and 100 files in this upload mode.");
+  }
+
+  let totalBytes = 0;
+  const seen = new Set<string>();
+  const files = input.files.map(({ path, content }) => {
+    const file = path.replace(/^\.\//, "");
+    if (!file || file.startsWith("/") || file.includes("\\") || file.split("/").some((part) => !part || part === "." || part === "..") || file.length > 500) {
+      throw new VercelProviderError("Deployment contains an unsafe file path.");
+    }
+    if (seen.has(file)) throw new VercelProviderError("Deployment contains duplicate file paths.");
+    seen.add(file);
+    if (!(content instanceof Uint8Array)) throw new VercelProviderError("Deployment file content must be binary data.");
+    totalBytes += content.byteLength;
+    if (totalBytes > 2_500_000) throw new VercelProviderError("This inline deployment is limited to 2.5 MB; use the large-file upload path.");
+    let binary = "";
+    for (let offset = 0; offset < content.length; offset += 0x8000) {
+      binary += String.fromCharCode(...content.subarray(offset, Math.min(offset + 0x8000, content.length)));
+    }
+    return { file, data: btoa(binary), encoding: "base64" as const };
+  });
+
+  const result = await request<VercelDeployment>("/v13/deployments?forceNew=1", {
+    method: "POST",
+    body: JSON.stringify({
+      name: projectName,
+      project: input.projectId,
+      target: input.target ?? "preview",
+      files,
+      projectSettings: { framework: null },
+    }),
+  });
+  if (!result.id || !result.url) throw new VercelProviderError("Vercel did not return a deployment identifier and URL.");
+  return result;
+}
+
 export async function createVercelProject(input: VercelProjectInput): Promise<VercelProject> {
   const name = input.name.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
   const repo = input.repo.trim();

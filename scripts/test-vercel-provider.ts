@@ -1,5 +1,7 @@
 import {
   addVercelProjectDomain,
+  createVercelStandaloneProject,
+  createVercelStaticDeployment,
   createVercelProject,
   getVercelDeployment,
   listVercelProjects,
@@ -35,6 +37,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v9/projects?")) return Response.json({ projects: [{ id: "prj_test123", name: "demo" }] });
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
   if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
+  if (url.includes("/v13/deployments")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/domains")) return Response.json({ name: "example.com", verified: false });
   if (url.includes("/env")) return Response.json({ created: [{ id: "env_test123", key: "API_KEY" }] });
   return new Response(JSON.stringify({ error: { message: "unexpected request" } }), { status: 404 });
@@ -62,6 +65,28 @@ await check("creates a GitHub-linked project", async () => {
   assert(Boolean(call), "create project request missing");
   const body = JSON.parse(String(call?.init.body));
   assert(body.gitRepository.repo === "owner/repo" && body.gitRepository.type === "github", "Git repository not linked");
+});
+await check("creates an unlinked customer project", async () => {
+  const result = await createVercelStandaloneProject({ name: "Customer Site" });
+  assert(result.id === "prj_test123", "standalone project not created");
+  const call = calls.find((c) => c.url.includes("/v11/projects") && JSON.parse(String(c.init.body)).name === "customer-site");
+  assert(Boolean(call), "standalone project request missing");
+  assert(!("gitRepository" in JSON.parse(String(call?.init.body))), "standalone project unexpectedly linked to GitHub");
+});
+await check("creates a preview deployment from Nexora-built static files", async () => {
+  const result = await createVercelStaticDeployment({
+    projectId: "prj_test123",
+    projectName: "customer-site",
+    files: [{ path: "index.html", content: new TextEncoder().encode("<h1>Nexora</h1>") }],
+  });
+  assert(result.id === "dpl_test123" && result.readyState === "READY", "deployment response mismatch");
+  const call = calls.find((c) => c.url.includes("/v13/deployments"));
+  assert(Boolean(call), "deployment request missing");
+  const body = JSON.parse(String(call?.init.body));
+  assert(body.project === "prj_test123" && body.target === "preview", "project or preview target mismatch");
+  assert(body.files[0].file === "index.html" && body.files[0].encoding === "base64", "static file not encoded correctly");
+  await rejects(() => createVercelStaticDeployment({ projectId: "bad", projectName: "site", files: [{ path: "index.html", content: new Uint8Array([1]) }] }), "invalid project id accepted");
+  await rejects(() => createVercelStaticDeployment({ projectId: "prj_test123", projectName: "site", files: [{ path: "../secret", content: new Uint8Array([1]) }] }), "unsafe file path accepted");
 });
 await check("reads deployment status", async () => {
   const result = await getVercelDeployment("dpl_test123");
