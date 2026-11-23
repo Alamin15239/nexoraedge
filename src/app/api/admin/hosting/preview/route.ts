@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     let remote;
     if (deploymentId) {
       remote = await provider.getDeployment(deploymentId);
-      if (remote.projectId !== site.providerProjectId) {
+      if (remote.projectId !== site.providerProjectId || remote.target !== "preview") {
         return NextResponse.json({ error: "Preview deployment does not belong to this site's provider project" }, { status: 409 });
       }
     } else {

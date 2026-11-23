@@ -9,6 +9,7 @@ export interface HostingDeployment {
   url: string;
   readyState: string;
   target?: string | null;
+  projectId?: string;
   createdAt?: number;
   meta?: Record<string, unknown>;
 }
