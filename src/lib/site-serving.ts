@@ -31,7 +31,7 @@ export async function serveProviderSite(
   const segments = parts.filter((part): part is string => Boolean(part));
   if (segments.some((part) =>
     part === "." || part === ".." || part.includes("/") ||
-    part.includes("\\\\") || part.includes("\0")
+    part.includes("\\") || part.includes("\0")
   )) {
     return siteNotFound(siteName);
   }
@@ -110,7 +110,7 @@ export async function serveSiteFiles(db: PrismaClient, siteId: string, parts: (s
   const segments = parts.filter((part): part is string => Boolean(part));
   if (segments.some((part) =>
     part === "." || part === ".." || part.includes("/") ||
-    part.includes("\\\\") || part.includes("\0")
+    part.includes("\\") || part.includes("\0")
   )) return siteNotFound(siteName);
 
   const candidates: string[] = [];
