@@ -54,6 +54,8 @@ export interface SiteDomainItem {
   dnsError: string | null;
   lastCheckedAt: string | null;
   createdAt: string;
+  dnsProvider?: "nexora" | "vercel";
+  dnsRecords?: Array<{ type: "A" | "CNAME" | "TXT"; name: string; value: string }>;
 }
 
 export interface SiteEnvVarItem {
