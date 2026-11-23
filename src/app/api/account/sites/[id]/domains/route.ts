@@ -148,8 +148,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!site.providerProjectId) {
       return NextResponse.json({ error: "This site's Vercel project has not been provisioned." }, { status: 409 });
     }
+    let provider;
     try {
-      const provider = getHostingProvider("vercel");
+      provider = getHostingProvider("vercel");
+    } catch {
+      return NextResponse.json({ error: "Vercel customer hosting is not enabled for this site." }, { status: 403 });
+    }
+    try {
       const attached = await provider.listDomains(site.providerProjectId);
       const existing = attached.find((item) => item.name.toLowerCase() === domain);
       const projectDomain = existing
