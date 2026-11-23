@@ -292,7 +292,9 @@ export function SiteSettingsPanel({ site, onBack }: { site: SiteItem; onBack: ()
             const idx = pending.findIndex((p) => p.id === row.id);
             const updated = idx >= 0 ? results[idx]?.domain : null;
             if (updated && updated.status !== row.status) changed = true;
-            return updated ?? row;
+            return updated
+              ? { ...row, ...updated, dnsProvider: row.dnsProvider, dnsRecords: row.dnsRecords }
+              : row;
           });
           return changed ? next : prev;
         });
@@ -342,7 +344,11 @@ export function SiteSettingsPanel({ site, onBack }: { site: SiteItem; onBack: ()
         toast.error(data.error ?? "Could not check the domain");
         return;
       }
-      setDomains((prev) => prev?.map((row) => (row.id === d.id && data.domain ? data.domain : row)) ?? prev);
+      setDomains((prev) => prev?.map((row) => (
+        row.id === d.id && data.domain
+          ? { ...row, ...data.domain, dnsProvider: row.dnsProvider, dnsRecords: row.dnsRecords }
+          : row
+      )) ?? prev);
       if (data.domain?.status === "VERIFIED" || data.domain?.status === "ACTIVE") {
         toast.success(`${d.domain} verified`, { description: data.outcome?.message });
       } else {
