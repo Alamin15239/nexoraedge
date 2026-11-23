@@ -61,7 +61,7 @@ export function HostingOperations() {
         setPreviews((old) => ({ ...old, [site.id]: result }));
         toast.success(result.previewHealthy ? "Preview health check passed." : "Preview created; health check is not ready yet.");
         await refresh();
-      } else {
+      } else if (operation === "domain") {
         const domain = (domains[site.id] ?? "").trim();
         if (!domain) throw new Error("Enter a custom domain first.");
         const result = await post("/api/admin/hosting/domains", { siteId: site.id, domain });
