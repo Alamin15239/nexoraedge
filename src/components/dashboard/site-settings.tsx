@@ -82,7 +82,7 @@ function RecordRow({ type, name, value }: { type: string; name: string; value: s
         variant="ghost"
         className="h-6 w-6 text-muted-foreground hover:text-foreground"
         aria-label="Copy record value"
-        onClick={() => copyText(value, type === "CNAME" ? "CNAME value" : "TXT value")}
+        onClick={() => copyText(value, `${type} value`)}
       >
         <Copy className="h-3 w-3" />
       </Button>
@@ -92,16 +92,30 @@ function RecordRow({ type, name, value }: { type: string; name: string; value: s
 
 function DnsInstructions({ d }: { d: SiteDomainItem }) {
   const isApex = d.domain.split(".").length === 2;
+  const providerManaged = d.dnsProvider === "vercel";
+  const records = d.dnsRecords ?? [];
   return (
     <div className="mt-3 space-y-2 rounded-xl border border-white/10 bg-[#0a0f1c] p-3">
       <p className="text-xs text-muted-foreground flex items-center gap-1.5">
         <Globe2 className="h-3 w-3 text-cyan-400" />
-        At your DNS provider (Namecheap, GoDaddy, or another provider), create <span className="text-foreground font-medium">one</span> of:
+        {providerManaged
+          ? "At your DNS provider, create the DNS record(s) recommended by Vercel:"
+          : <>At your DNS provider (Namecheap, GoDaddy, or another provider), create <span className="text-foreground font-medium">one</span> of:</>}
       </p>
-      <RecordRow type="CNAME" name={isApex ? `${d.domain} (ALIAS/ANAME if CNAME is blocked)` : d.domain} value={CNAME_TARGET} />
-      <RecordRow type="TXT" name={txtRecordName(d.domain)} value={txtRecordValue(d.verificationToken)} />
+      {providerManaged ? (
+        records.length > 0
+          ? records.map((record, index) => <RecordRow key={index} type={record.type} name={record.name} value={record.value} />)
+          : <p className="text-xs text-amber-300">Vercel DNS recommendations are temporarily unavailable. Use the domain's Vercel project settings to view the required records, then check again.</p>
+      ) : (
+        <>
+          <RecordRow type="CNAME" name={isApex ? `${d.domain} (ALIAS/ANAME if CNAME is blocked)` : d.domain} value={CNAME_TARGET} />
+          <RecordRow type="TXT" name={txtRecordName(d.domain)} value={txtRecordValue(d.verificationToken)} />
+        </>
+      )}
       <p className="text-[11px] text-muted-foreground/80">
-        NexoraEdge re-checks DNS automatically every few seconds while this page is open. Either record verifies the domain — TXT is the reliable path for apex domains.
+        {providerManaged
+          ? "NexoraEdge checks the Vercel project assignment and DNS configuration automatically. Do not use NexoraEdge's CNAME or TXT challenge for this domain."
+          : "NexoraEdge re-checks DNS automatically every few seconds while this page is open. Either record verifies the domain — TXT is the reliable path for apex domains."}
       </p>
     </div>
   );
@@ -308,7 +322,7 @@ export function SiteSettingsPanel({ site, onBack }: { site: SiteItem; onBack: ()
         return;
       }
       toast.success(`${domain} added`, {
-        description: "Create one of the DNS records below — verification runs automatically.",
+        description: "Follow the DNS instructions shown below — verification runs automatically.",
       });
       setDomainInput("");
       setDomains((prev) => [data.domain, ...(prev ?? [])]);
