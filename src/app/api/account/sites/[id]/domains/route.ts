@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 
 function vercelDnsRecords(domain: string, config: Awaited<ReturnType<typeof getVercelDomainDnsConfiguration>>, verification: Array<{ type: string; domain: string; value: string }> = []) {
   const name = domain.split(".").length === 2 ? "@" : domain;
-  const records: Array<{ type: "A" | "CNAME"; name: string; value: string }> = [];
+  const records: Array<{ type: "A" | "CNAME" | "TXT"; name: string; value: string }> = [];
   if (config.recommendedA) records.push({ type: "A", name, value: config.recommendedA });
   if (config.recommendedCname) records.push({ type: "CNAME", name, value: config.recommendedCname });
   for (const challenge of verification) {
