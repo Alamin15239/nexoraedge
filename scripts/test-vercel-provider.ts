@@ -13,6 +13,7 @@ import {
 } from "../src/lib/providers/vercel";
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
+import { getHostingProvider, isHostingProviderEnabled } from "../src/lib/providers/registry";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -31,6 +32,7 @@ const calls: Array<{ url: string; init: RequestInit }> = [];
 let mode: "ok" | "unauthorized" = "ok";
 process.env.VERCEL_TOKEN = "test-token-never-real";
 process.env.VERCEL_TEAM_ID = "team_test123";
+delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
@@ -58,6 +60,16 @@ await check("exposes Vercel through the provider-neutral contract", async () => 
   assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");
   assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function", "provider contract incomplete");
   try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }
+});
+await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
+  assert(!isHostingProviderEnabled("vercel"), "Vercel unexpectedly enabled by credentials alone");
+  let blocked = false;
+  try { getHostingProvider("vercel"); } catch (error) { blocked = error instanceof Error && error.message.includes("disabled"); }
+  assert(blocked, "disabled Vercel provider was returned");
+  process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING = "true";
+  assert(isHostingProviderEnabled("vercel"), "explicit enable flag was ignored");
+  assert(getHostingProvider("vercel") === vercelHostingProvider, "registry returned wrong provider");
+  delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
 });
 await check("validates token and team membership", async () => {
   const result = await verifyVercelConnection();
