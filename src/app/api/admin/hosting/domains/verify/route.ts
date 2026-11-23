@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
     where: { domain },
     select: { siteId: true, status: true },
   });
-  if (!domainRow || domainRow.siteId !== site.id || !["VERIFIED", "ACTIVE"].includes(domainRow.status)) {
-    return NextResponse.json({ error: "Domain must belong to this site and be verified by Nexora first" }, { status: 409 });
+  if (!domainRow || domainRow.siteId !== site.id) {
+    return NextResponse.json({ error: "Domain must belong to this site" }, { status: 409 });
   }
 
   try {
