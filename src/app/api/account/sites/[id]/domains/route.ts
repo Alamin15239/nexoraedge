@@ -7,6 +7,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
+import { getHostingProvider } from "@/lib/providers/registry";
+import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
 import {
   CNAME_TARGET,
   isValidDomain,
@@ -20,6 +22,16 @@ import {
 } from "@/lib/domains";
 
 export const dynamic = "force-dynamic";
+
+function vercelDnsRecords(domain: string, config: Awaited<ReturnType<typeof getVercelDomainDnsConfiguration>>) {
+  const name = domain.split(".").length === 2 ? "@" : domain;
+  const records: Array<{ type: "A" | "CNAME"; name: string; value: string }> = [];
+  if (config.recommendedA) records.push({ type: "A", name, value: config.recommendedA });
+  if (config.recommendedCname) records.push({ type: "CNAME", name, value: config.recommendedCname });
+  return records;
+}
+
+
 
 /** Re-check stale PENDING domains detached (the client "Check now" button also covers it). */
 function kickVerification(domains: Array<{ id: string; status: string; lastCheckedAt: Date | null }>) {
@@ -39,7 +51,10 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const db = getDb();
   await ensureSitesSchema(db);
 
-  const site = await db.site.findFirst({ where: { id, userId: sessionUser.id }, select: { id: true } });
+  const site = await db.site.findFirst({
+    where: { id, userId: sessionUser.id },
+    select: { id: true, hostingProvider: true, providerProjectId: true },
+  });
   if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
 
   const domains = await db.siteDomain.findMany({
@@ -48,11 +63,26 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   });
 
   kickVerification(domains);
+  const items = await Promise.all(domains.map(async (domainRow) => {
+    const item = toSiteDomainItem(domainRow);
+    if (site.hostingProvider !== "vercel") return { ...item, dnsProvider: "nexora" as const };
+    if (domainRow.status !== "PENDING" && domainRow.status !== "FAILED") {
+      return { ...item, dnsProvider: "vercel" as const };
+    }
+    if (!site.providerProjectId) return { ...item, dnsProvider: "vercel" as const, dnsRecords: [] };
+    try {
+      const config = await getVercelDomainDnsConfiguration(domainRow.domain);
+      return { ...item, dnsProvider: "vercel" as const, dnsRecords: vercelDnsRecords(domainRow.domain, config) };
+    } catch {
+      return { ...item, dnsProvider: "vercel" as const, dnsRecords: [] };
+    }
+  }));
+  const providerManaged = site.hostingProvider === "vercel";
   return NextResponse.json({
-    domains: domains.map(toSiteDomainItem),
-    cnameTarget: CNAME_TARGET,
-    txtName: domains.length ? txtRecordName(domains[0].domain) : null,
-    txtValue: domains.length ? txtRecordValue(domains[0].verificationToken) : null,
+    domains: items,
+    cnameTarget: providerManaged ? null : CNAME_TARGET,
+    txtName: !providerManaged && domains.length ? txtRecordName(domains[0].domain) : null,
+    txtValue: !providerManaged && domains.length ? txtRecordValue(domains[0].verificationToken) : null,
   });
 }
 
@@ -100,6 +130,24 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "Domain limit reached (10 per site)" }, { status: 400 });
   }
 
+  let dnsRecords: Array<{ type: "A" | "CNAME"; name: string; value: string }> = [];
+  if (site.hostingProvider === "vercel") {
+    if (!site.providerProjectId) {
+      return NextResponse.json({ error: "This site's Vercel project has not been provisioned." }, { status: 409 });
+    }
+    try {
+      const provider = getHostingProvider("vercel");
+      const attached = await provider.listDomains(site.providerProjectId);
+      if (!attached.some((item) => item.name.toLowerCase() === domain)) {
+        await provider.addDomain(site.providerProjectId, domain);
+      }
+      const config = await getVercelDomainDnsConfiguration(domain);
+      dnsRecords = vercelDnsRecords(domain, config);
+    } catch {
+      return NextResponse.json({ error: "Could not attach this domain to the hosting provider or retrieve its DNS instructions." }, { status: 502 });
+    }
+  }
+
   const created = await db.siteDomain.create({
     data: {
       siteId: id,
@@ -110,8 +158,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     },
   });
 
-  // Check DNS right away — most providers are already configured by now.
-  void verifySiteDomain(db, created.id).catch(() => undefined);
-
-  return NextResponse.json({ domain: toSiteDomainItem(created) }, { status: 201 });
+  // Check DNS right away — provider domains use provider verification, not Nexora's CNAME/TXT challenge.
+  await verifySiteDomain(db, created.id).catch(() => undefined);
+  const updated = await db.siteDomain.findUnique({ where: { id: created.id } });
+  const item = toSiteDomainItem(updated ?? created);
+  return NextResponse.json({
+    domain: site.hostingProvider === "vercel"
+      ? { ...item, dnsProvider: "vercel" as const, dnsRecords }
+      : { ...item, dnsProvider: "nexora" as const },
+  }, { status: 201 });
 }
