@@ -43,6 +43,27 @@ try {
     throw new Error("Vercel-ready domain was not marked verified");
   }
 
+  let verificationRequested = false;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v9/projects/prj_test123/domains") {
+      return Response.json({ domains: [{ name: "fleet.example.com", verified: verificationRequested }] });
+    }
+    if (url.pathname === "/v9/projects/prj_test123/domains/fleet.example.com/verify" && init?.method === "POST") {
+      verificationRequested = true;
+      return Response.json({ verified: true });
+    }
+    if (url.pathname === "/v6/domains/fleet.example.com/config") {
+      return Response.json({ misconfigured: false });
+    }
+    throw new Error("Unexpected Vercel API request: " + url.pathname);
+  }) as typeof fetch;
+  const challenge = fakeDb();
+  const challenged = await verifySiteDomain(challenge.db, "domain_1");
+  if (challenged?.status !== "VERIFIED" || !verificationRequested) {
+    throw new Error("Configured Vercel DNS did not trigger ownership verification");
+  }
+
   const activeReady = fakeDb("ACTIVE");
   const activeVerified = await verifySiteDomain(activeReady.db, "domain_1");
   if (activeVerified?.status !== "ACTIVE" || activeReady.updates[0]?.status !== "ACTIVE") {
