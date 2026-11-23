@@ -1,4 +1,6 @@
 import { getRuntimeEnv } from "@/lib/runtime-env";
+import type { HostingProvider } from "./contract";
+
 
 const API_BASE = "https://api.vercel.com";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -364,3 +366,14 @@ export async function setVercelProjectEnv(input: {
   if (!created) throw new VercelProviderError("Vercel did not confirm the environment variable creation.");
   return { id: created.id, key: created.key };
 }
+
+/** Provider-neutral entry point. Customer workflows depend on this contract, not Vercel APIs. */
+export const vercelHostingProvider: HostingProvider = {
+  id: "vercel",
+  verifyConnection: verifyVercelConnection,
+  createProject: createVercelStandaloneProject,
+  getDeployment: getVercelDeployment,
+  deployStaticFiles: createVercelDeploymentFromFiles,
+  addDomain: addVercelProjectDomain,
+  listDomains: listVercelProjectDomains,
+};

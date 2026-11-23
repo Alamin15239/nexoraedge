@@ -9,7 +9,10 @@ import {
   setVercelProjectEnv,
   verifyVercelConnection,
   VercelProviderError,
+  vercelHostingProvider,
 } from "../src/lib/providers/vercel";
+
+import { selectHostingProvider } from "../src/lib/providers/contract";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -50,7 +53,7 @@ async function check(name: string, fn: () => Promise<void>) {
   catch (error) { failures++; console.error("FAIL", name, error); }
 }
 
-await check("validates token and team membership", async () => {
+await check("exposes Vercel through the provider-neutral contract", async () => {\n  assert(vercelHostingProvider.id === "vercel", "provider id mismatch");\n  assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");\n  assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function", "provider contract incomplete");\n  try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }\n});\nawait check("validates token and team membership", async () => {
   const result = await verifyVercelConnection();
   assert(result.connected && result.teamId === "team_test123" && result.account === "nexora-test", "wrong connection result");
   assert(calls.every((c) => new Headers(c.init.headers).get("authorization") === "Bearer test-token-never-real"), "missing bearer auth");
