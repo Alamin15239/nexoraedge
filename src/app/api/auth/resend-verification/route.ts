@@ -29,9 +29,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Please wait one minute before requesting another verification email." }, { status: 429 });
     }
     console.error("resend verification failed", error);
-    const detail = error instanceof EmailDeliveryError ? error.detail : undefined;
     return NextResponse.json(
-      { error: "Could not send the verification email. Please try again later.", detail },
+      { error: "Could not send the verification email. Please try again later." },
       { status: 503 }
     );
   }
