@@ -19,7 +19,8 @@
     "test:remote-auth": "bun scripts/test-remote-build-auth.ts",
     "test:site-serving": "bun scripts/test-site-serving-security.ts",
     "test:vercel-provider": "bun scripts/test-vercel-provider.ts",
-    "test:vercel-domains": "bun scripts/test-vercel-domain-config.ts"
+    "test:vercel-domains": "bun scripts/test-vercel-domain-config.ts",
+    "test:provider-domains": "bun scripts/test-provider-domain-preparation.ts"
   },
   "engines": {
     "node": "22.x"
