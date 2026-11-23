@@ -50,6 +50,20 @@ export async function probeProviderDeployment(value: string): Promise<{ healthy:
     return { healthy: false, status: null };
   }
 }
+async function preserveSiteAfterProviderFailure(db: PrismaClient, siteId: string, deploymentId: string, hostingProvider: string, message: string): Promise<void> {
+  const [site, previousSuccess] = await Promise.all([
+    db.site.findUnique({ where: { id: siteId }, select: { status: true } }),
+    db.deployment.findFirst({
+      where: { siteId, id: { not: deploymentId }, hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
+      select: { id: true },
+      orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+    }),
+  ]);
+  if (site && site.status !== "SUSPENDED") {
+    await db.site.update({ where: { id: siteId }, data: { status: previousSuccess ? "ACTIVE" : "FAILED", lastError: message } }).catch(() => undefined);
+  }
+}
+
 /** Throttled, race-safe provider status reconciliation for an existing provider deployment. */
 export async function syncProviderDeployment(db: PrismaClient, deploymentId: string): Promise<void> {
   const row = await db.deployment.findUnique({
@@ -97,6 +111,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
     await db.deploymentLog.create({
       data: { deploymentId, level: "error", message: "Provider marked the deployment ready but returned an invalid deployment URL; Nexora rejected it." },
     }).catch(() => undefined);
+    await preserveSiteAfterProviderFailure(db, row.siteId, deploymentId, row.hostingProvider, "The hosting provider returned an invalid deployment URL.");
     return;
   }
   if (mapped.status === "SUCCESS" && url) {
@@ -156,6 +171,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         await db.deploymentLog.create({
           data: { deploymentId, level: "error", message: "Staged deployment returned HTTP 401/403. Nexora did not promote it; configure Vercel automation bypass before enabling customer hosting." },
         }).catch(() => undefined);
+        await preserveSiteAfterProviderFailure(db, row.siteId, deploymentId, row.hostingProvider, "The staged deployment is protected from automated health checks; configure a Vercel automation bypass.");
         return;
       }
       await db.deployment.updateMany({
@@ -175,6 +191,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
           where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
           data: { status: "FAILED", error: "The provider project is missing; the deployment was not promoted.", finishedAt: new Date() },
         });
+        await preserveSiteAfterProviderFailure(db, row.siteId, deploymentId, row.hostingProvider, "The provider project is missing; the deployment was not promoted.");
         return;
       }
       try {
