@@ -143,7 +143,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "Domain limit reached (10 per site)" }, { status: 400 });
   }
 
-  let dnsRecords: Array<{ type: "A" | "CNAME"; name: string; value: string }> = [];
+  let dnsRecords: Array<{ type: "A" | "CNAME" | "TXT"; name: string; value: string }> = [];
   if (site.hostingProvider === "vercel") {
     if (!site.providerProjectId) {
       return NextResponse.json({ error: "This site's Vercel project has not been provisioned." }, { status: 409 });
