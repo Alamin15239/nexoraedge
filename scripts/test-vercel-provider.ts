@@ -5,9 +5,11 @@ import {
   createVercelDeploymentFromFiles,
   createVercelProject,
   getVercelDeployment,
+  getVercelProjectDomain,
   listVercelProjects,
   setVercelProjectEnv,
   verifyVercelConnection,
+  verifyVercelProjectDomain,
   VercelProviderError,
   promoteVercelDeployment,
   removeVercelProjectDomain,
@@ -53,6 +55,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
   if (url.includes("/v10/projects/") && url.includes("/promote/")) return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
   if (url.includes("/v1/projects/") && url.includes("/rollback/")) return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
+  if (url.includes("/v9/projects/prj_test123/domains/www.example.com/verify")) return Response.json({ verified: true });
+  if (url.includes("/v9/projects/prj_test123/domains/www.example.com")) return Response.json({ name: "www.example.com", verified: false, verification: [{ type: "TXT", domain: "_vercel.www.example.com", value: "verify-123" }] });
   if (url.includes("/v13/deployments/dpl_test123")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY", target: mockedRemoteTarget });
   if (url.startsWith("https://demo.vercel.app")) return new Response("site", { status: mockedHealthStatus });
   if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY", target: mockedRemoteTarget });
@@ -230,6 +234,13 @@ await check("detaches a Vercel domain from its project safely", async () => {
   let rejected = false;
   try { await removeVercelProjectDomain("bad", "www.example.com"); } catch (error) { rejected = error instanceof VercelProviderError; }
   assert(rejected, "invalid project ID accepted for domain detach");
+});
+await check("retrieves and triggers Vercel ownership verification challenges", async () => {
+  calls.length = 0;
+  const domain = await getVercelProjectDomain("prj_test123", "www.example.com");
+  assert(domain.verified === false && domain.verification?.[0]?.value === "verify-123", "Vercel TXT ownership challenge was not returned");
+  await verifyVercelProjectDomain("prj_test123", "www.example.com");
+  assert(calls.some((call) => call.url.includes("/v9/projects/prj_test123/domains/www.example.com/verify") && call.init.method === "POST"), "Vercel ownership verification was not triggered");
 });
 await check("promotes staged deployments and rolls back to a previous production release", async () => {
   calls.length = 0;
