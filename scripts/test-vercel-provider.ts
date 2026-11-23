@@ -17,7 +17,7 @@ import {
 import { selectHostingProvider } from "../src/lib/providers/contract";
 import { submitProviderStaticFiles } from "../src/lib/providers/publish-static";
 import { getHostingProvider, getHostingProviderForProjectProvisioning, isHostingProjectProvisioningEnabled, isHostingProviderEnabled } from "../src/lib/providers/registry";
-import { mapProviderDeploymentState, normalizeProviderDeploymentUrl, probeProviderDeployment } from "../src/lib/providers/sync-deployment";
+import { mapProviderDeploymentState, normalizeProviderDeploymentUrl, probeProviderDeployment, syncProviderDeployment } from "../src/lib/providers/sync-deployment";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -34,6 +34,8 @@ async function rejects(fn: () => Promise<unknown>, message: string) {
 const originalFetch = globalThis.fetch;
 const calls: Array<{ url: string; init: RequestInit }> = [];
 let mode: "ok" | "unauthorized" = "ok";
+let mockedRemoteTarget = "preview";
+let mockedHealthStatus = 200;
 process.env.VERCEL_TOKEN = "test-token-never-real";
 process.env.VERCEL_TEAM_ID = "team_test123";
 delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
@@ -50,7 +52,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
   if (url.includes("/v10/projects/") && url.includes("/promote/")) return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
   if (url.includes("/v1/projects/") && url.includes("/rollback/")) return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
-  if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
+  if (url.includes("/v13/deployments/dpl_test123")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY", target: mockedRemoteTarget });
+  if (url.startsWith("https://demo.vercel.app")) return new Response("site", { status: mockedHealthStatus });
+  if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY", target: mockedRemoteTarget });
   if (url.includes("/v13/deployments")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/domains")) return Response.json({ name: "example.com", verified: false });
   if (url.includes("/env")) return Response.json({ created: [{ id: "env_test123", key: "API_KEY" }] });
@@ -114,6 +118,55 @@ await check("requires a successful HTTP smoke test before deployment activation"
     assert(!invalid.healthy && !called, "smoke test fetched an untrusted host");
   } finally {
     globalThis.fetch = prior;
+  }
+});
+await check("promotes only after staging health checks and rolls back an unhealthy production release", async () => {
+  process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING = "true";
+  mockedRemoteTarget = "preview";
+  mockedHealthStatus = 200;
+  calls.length = 0;
+  const updates: Array<Record<string, unknown>> = [];
+  let siteStatus = "";
+  const row = { id: "dep_1", siteId: "site_1", repoUrl: "https://github.com/owner/repo", branch: "main", fileCount: 1, totalSize: 10, hostingProvider: "vercel", providerDeploymentId: "dpl_test123", status: "DEPLOYING", site: { providerProjectId: "prj_test123" } };
+  const fakeDb = {
+    deployment: {
+      findUnique: async () => row,
+      updateMany: async (args: any) => { updates.push(args.data); return { count: 1 }; },
+      findFirst: async () => null,
+    },
+    deploymentLog: { create: async () => ({}) },
+    site: { updateMany: async (args: any) => { siteStatus = args.data.status; return { count: 1 }; } },
+  } as any;
+  try {
+    await syncProviderDeployment(fakeDb, "dep_1");
+    assert(calls.some((call) => call.url.includes("/v10/projects/prj_test123/promote/dpl_test123")), "healthy preview was not promoted");
+    assert(updates.some((data) => data.providerStatus === "PROMOTING") && !updates.some((data) => data.status === "SUCCESS"), "preview was marked successful before production promotion");
+    mockedRemoteTarget = "production";
+    await syncProviderDeployment(fakeDb, "dep_1");
+    assert(updates.some((data) => data.status === "SUCCESS"), "production deployment was not marked successful after recheck");
+    assert(siteStatus === "ACTIVE", "healthy production site was not activated");
+    mockedHealthStatus = 503;
+    let rollbackSiteStatus = "";
+    let failedStatus: Record<string, unknown> | null = null;
+    const failingDb = {
+      deployment: {
+        findUnique: async () => ({ ...row, id: "dep_2", providerDeploymentId: "dpl_test123" }),
+        updateMany: async (args: any) => { failedStatus = args.data; return { count: 1 }; },
+        findFirst: async () => ({ providerDeploymentId: "dpl_test123" }),
+      },
+      deploymentLog: { create: async () => ({}) },
+      site: {
+        findUnique: async () => ({ status: "ACTIVE" }),
+        update: async (args: any) => { rollbackSiteStatus = args.data.status; return {}; },
+      },
+    } as any;
+    await syncProviderDeployment(failingDb, "dep_2");
+    assert(calls.some((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123")), "unhealthy production release did not request rollback");
+    assert(failedStatus?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
+  } finally {
+    delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
+    mockedRemoteTarget = "preview";
+    mockedHealthStatus = 200;
   }
 });
 await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
