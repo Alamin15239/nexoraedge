@@ -33,6 +33,7 @@ export interface HostingProvider {
     target?: "production" | "preview";
   }): Promise<HostingDeployment>;
   addDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }>;
+  removeDomain(projectId: string, domain: string): Promise<void>;
   listDomains(projectId: string): Promise<Array<{ name: string; verified?: boolean }>>;
 }
 
