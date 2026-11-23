@@ -14,7 +14,7 @@ import {
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
 import { getHostingProvider, getHostingProviderForProjectProvisioning, isHostingProjectProvisioningEnabled, isHostingProviderEnabled } from "../src/lib/providers/registry";
-import { mapProviderDeploymentState, normalizeProviderDeploymentUrl } from "../src/lib/providers/sync-deployment";
+import { mapProviderDeploymentState, normalizeProviderDeploymentUrl, probeProviderDeployment } from "../src/lib/providers/sync-deployment";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -65,7 +65,8 @@ await check("exposes Vercel through the provider-neutral contract", async () => 
 });
 await check("normalizes provider deployment URLs safely", async () => {
   assert(normalizeProviderDeploymentUrl("example.vercel.app") === "https://example.vercel.app/", "host URL was not normalized");
-  assert(normalizeProviderDeploymentUrl("https://example.com/path") === "https://example.com/path", "HTTPS URL changed");
+  assert(normalizeProviderDeploymentUrl("https://example.com/path") === null, "non-Vercel host accepted");
+  assert(normalizeProviderDeploymentUrl("http://demo.vercel.app") === null, "insecure provider URL accepted");
   assert(normalizeProviderDeploymentUrl("javascript:alert(1)") === null, "unsafe protocol accepted");
   assert(normalizeProviderDeploymentUrl("https://user:pass@example.com") === null, "credential URL accepted");
   assert(normalizeProviderDeploymentUrl("") === null, "empty URL accepted");
@@ -87,6 +88,28 @@ await check("maps provider deployment lifecycle states", async () => {
   assert(mapProviderDeploymentState("CANCELED").status === "CANCELED", "CANCELED did not map");
   assert(mapProviderDeploymentState("BUILDING").status === "BUILDING", "BUILDING did not map");
   assert(mapProviderDeploymentState("UNKNOWN").status === null, "unknown state was guessed");
+});
+await check("requires a successful HTTP smoke test before deployment activation", async () => {
+  const prior = globalThis.fetch;
+  try {
+    let requestInit: RequestInit | undefined;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestInit = init;
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+    const healthy = await probeProviderDeployment("https://demo.vercel.app");
+    assert(healthy.healthy && healthy.status === 200, "healthy deployment was rejected");
+    assert(requestInit?.redirect === "manual" && requestInit?.method === "GET", "smoke test did not use safe GET/manual redirect");
+    globalThis.fetch = (async () => new Response("not ready", { status: 503 })) as typeof fetch;
+    const unhealthy = await probeProviderDeployment("https://demo.vercel.app");
+    assert(!unhealthy.healthy && unhealthy.status === 503, "unhealthy deployment was accepted");
+    let called = false;
+    globalThis.fetch = (async () => { called = true; return new Response("bad"); }) as typeof fetch;
+    const invalid = await probeProviderDeployment("https://example.com");
+    assert(!invalid.healthy && !called, "smoke test fetched an untrusted host");
+  } finally {
+    globalThis.fetch = prior;
+  }
 });
 await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
   assert(!isHostingProviderEnabled("vercel"), "Vercel unexpectedly enabled by credentials alone");
