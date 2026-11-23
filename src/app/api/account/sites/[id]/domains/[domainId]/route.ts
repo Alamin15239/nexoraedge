@@ -23,7 +23,10 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (site.hostingProvider === "vercel" && site.providerProjectId) {
     try {
       // Cleanup is allowed even if new customer hosting has since been disabled.
-      await vercelHostingProvider.removeDomain(site.providerProjectId, domain.domain);
+      const attached = await vercelHostingProvider.listDomains(site.providerProjectId);
+      if (attached.some((item) => item.name.toLowerCase() === domain.domain.toLowerCase())) {
+        await vercelHostingProvider.removeDomain(site.providerProjectId, domain.domain);
+      }
     } catch {
       return NextResponse.json({ error: "Could not detach this domain from the hosting provider. The domain record was kept; try again." }, { status: 502 });
     }
