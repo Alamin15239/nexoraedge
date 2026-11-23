@@ -180,6 +180,7 @@ await check("keeps Vercel customer hosting explicitly disabled by default", asyn
   delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
 });
 await check("validates token and team membership", async () => {
+  calls.length = 0;
   const result = await verifyVercelConnection();
   assert(result.connected && result.teamId === "team_test123" && result.account === "nexora-test", "wrong connection result");
   assert(calls.every((c) => new Headers(c.init.headers).get("authorization") === "Bearer test-token-never-real"), "missing bearer auth");
@@ -205,13 +206,14 @@ await check("creates an unlinked customer project", async () => {
   assert(!("gitRepository" in JSON.parse(String(call?.init.body))), "standalone project unexpectedly linked to GitHub");
 });
 await check("creates a preview deployment from Nexora-built static files", async () => {
+  calls.length = 0;
   const result = await createVercelStaticDeployment({
     projectId: "prj_test123",
     projectName: "customer-site",
     files: [{ path: "index.html", content: new TextEncoder().encode("<h1>Nexora</h1>") }],
   });
   assert(result.id === "dpl_test123" && result.readyState === "READY", "deployment response mismatch");
-  const call = calls.find((c) => c.url.includes("/v13/deployments"));
+  const call = calls.find((c) => c.init.method === "POST" && c.url.includes("/v13/deployments"));
   assert(Boolean(call), "deployment request missing");
   const body = JSON.parse(String(call?.init.body));
   assert(body.project === "prj_test123" && body.target === "preview", "project or preview target mismatch");
