@@ -349,8 +349,8 @@ export async function addVercelProjectDomain(projectId: string, domain: string):
 /** Detach a domain from a project without changing its DNS records. */
 export async function removeVercelProjectDomain(projectId: string, domain: string): Promise<void> {
   if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
-  const hostname = domain.trim().toLowerCase().replace(/\\.$/, "");
-  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(hostname)) {
+  const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) {
     throw new VercelProviderError("Enter a valid domain name.");
   }
   await request<unknown>("/v9/projects/" + encodeURIComponent(projectId) + "/domains/" + encodeURIComponent(hostname), { method: "DELETE" });
