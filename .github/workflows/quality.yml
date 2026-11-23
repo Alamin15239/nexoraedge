@@ -56,6 +56,9 @@ jobs:
       - name: Test provider domain preparation safety
         run: bun run test:provider-domains
 
+      - name: Test provider domain readiness gate
+        run: bun run test:provider-domain-readiness
+
       - name: Type-check application source
         run: bun run typecheck
 
