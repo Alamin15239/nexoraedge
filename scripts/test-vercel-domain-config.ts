@@ -4,11 +4,11 @@ const originalFetch = globalThis.fetch;
 process.env.VERCEL_TOKEN = "test-token";
 process.env.VERCEL_TEAM_ID = "team_test123";
 let requestedUrl = "";
-let requestedHeaders: Headers | null = null;
+let requestedAuthorization = "";
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   requestedUrl = String(input);
-  requestedHeaders = new Headers(init?.headers);
+  requestedAuthorization = new Headers(init?.headers).get("authorization") ?? "";
   return Response.json({
     misconfigured: true,
     recommendedIPv4: "76.76.21.21",
@@ -23,7 +23,7 @@ if (!result.misconfigured || result.recommendedA !== "76.76.21.21") throw new Er
 if (result.recommendedCname !== "cname.vercel-dns-0.com") throw new Error("CNAME target was not normalized");
 if (!requestedUrl.includes("/v6/domains/www.example.com/config")) throw new Error("wrong Vercel config endpoint");
 if (!requestedUrl.includes("teamId=team_test123")) throw new Error("team scope missing");
-if (requestedHeaders?.get("authorization") !== "Bearer test-token") throw new Error("bearer authorization missing");
+if (requestedAuthorization !== "Bearer test-token") throw new Error("bearer authorization missing");
 
 let rejected = false;
 try { await getVercelDomainDnsConfiguration("not a domain"); } catch { rejected = true; }
