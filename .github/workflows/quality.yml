@@ -47,6 +47,9 @@ jobs:
       - name: Test static site serving security
         run: bun run test:site-serving
 
+      - name: Test Vercel provider adapter
+        run: bun run test:vercel-provider
+
       - name: Type-check application source
         run: bun run typecheck
 
