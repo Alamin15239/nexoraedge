@@ -14,7 +14,7 @@ import {
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
 import { getHostingProvider, isHostingProviderEnabled } from "../src/lib/providers/registry";
-import { mapProviderDeploymentState } from "../src/lib/providers/sync-deployment";
+import { mapProviderDeploymentState, normalizeProviderDeploymentUrl } from "../src/lib/providers/sync-deployment";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -61,6 +61,13 @@ await check("exposes Vercel through the provider-neutral contract", async () => 
   assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");
   assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function", "provider contract incomplete");
   try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }
+});
+await check("normalizes provider deployment URLs safely", async () => {
+  assert(normalizeProviderDeploymentUrl("example.vercel.app") === "https://example.vercel.app/", "host URL was not normalized");
+  assert(normalizeProviderDeploymentUrl("https://example.com/path") === "https://example.com/path", "HTTPS URL changed");
+  assert(normalizeProviderDeploymentUrl("javascript:alert(1)") === null, "unsafe protocol accepted");
+  assert(normalizeProviderDeploymentUrl("https://user:pass@example.com") === null, "credential URL accepted");
+  assert(normalizeProviderDeploymentUrl("") === null, "empty URL accepted");
 });
 await check("maps provider deployment lifecycle states", async () => {
   assert(mapProviderDeploymentState("READY").status === "SUCCESS", "READY did not map to SUCCESS");
