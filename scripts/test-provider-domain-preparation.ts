@@ -1,12 +1,14 @@
 import { providerDomainPreparationProblem } from "../src/lib/providers/domain-preparation";
 
-const valid = {
+type State = { hostingProvider: string; providerProjectId: string | null; domainSiteId: string | null; domainStatus: string | null };
+
+const valid: State = {
   hostingProvider: "nexora-static",
   providerProjectId: "prj_existing",
   domainSiteId: "site_123",
   domainStatus: "VERIFIED",
 };
-const cases: Array<[string, typeof valid, string | null]> = [
+const cases: Array<[string, State, string | null]> = [
   ["verified owned domain is allowed", valid, null],
   ["active owned domain is allowed", { ...valid, domainStatus: "ACTIVE" }, null],
   ["unverified domain is rejected", { ...valid, domainStatus: "PENDING" }, "Verify the domain"],
