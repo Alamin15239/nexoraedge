@@ -20,7 +20,7 @@ export function mapProviderDeploymentState(state: string): { status: MappedStatu
 export function normalizeProviderDeploymentUrl(value: string): string | null {
   const raw = value.trim();
   if (!raw || raw.length > 2048) return null;
-  const candidate = /^https?:\\/\\//i.test(raw) ? raw : `https://${raw}`;
+  const candidate = raw.startsWith("https://") || raw.startsWith("http://") ? raw : `https://${raw}`;
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
