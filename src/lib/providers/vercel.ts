@@ -185,6 +185,105 @@ export async function createVercelStaticDeployment(input: {
   return result;
 }
 
+
+async function uploadVercelFile(path: string, content: Uint8Array): Promise<string> {
+  const config = readConfig();
+  const digestBuffer = await crypto.subtle.digest("SHA-1", content);
+  const digest = Array.from(new Uint8Array(digestBuffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const url = new URL("/v2/files", API_BASE);
+  url.searchParams.set("teamId", config.teamId);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        Accept: "application/json",
+        "Content-Type": "application/octet-stream",
+        "x-vercel-digest": digest,
+        "x-now-digest": digest,
+        "x-now-size": String(content.byteLength),
+      },
+      body: content,
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new VercelProviderError(`Could not upload deployment file: ${path}`);
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const detail = safeErrorMessage(payload, `Vercel file upload failed (HTTP ${response.status})`);
+    if (response.status === 401 || response.status === 403) {
+      throw new VercelProviderError("Vercel rejected the configured token or team access.", response.status, detail.code);
+    }
+    throw new VercelProviderError(detail.message, response.status, detail.code);
+  }
+  return digest;
+}
+
+/**
+ * Uploads a complete Nexora static-site snapshot using Vercel's SHA-addressed
+ * file API, then creates a deployment referencing those immutable file hashes.
+ * The customer repository is never connected to Vercel.
+ */
+export async function createVercelDeploymentFromFiles(input: {
+  projectId: string;
+  projectName: string;
+  files: VercelStaticFile[];
+  target?: "production" | "preview";
+}): Promise<VercelDeployment> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(input.projectId)) {
+    throw new VercelProviderError("Invalid Vercel project identifier.");
+  }
+  const projectName = input.projectName.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
+  if (!projectName) throw new VercelProviderError("A valid project name is required.");
+  if (!Array.isArray(input.files) || input.files.length === 0 || input.files.length > 400) {
+    throw new VercelProviderError("A deployment must contain between 1 and 400 files.");
+  }
+
+  let totalBytes = 0;
+  const seen = new Set<string>();
+  const safeFiles = input.files.map(({ path, content }) => {
+    const file = path.replace(/^\.\//, "");
+    if (!file || file.startsWith("/") || file.includes("\\\\") || file.split("/").some((part) => !part || part === "." || part === "..") || file.length > 500) {
+      throw new VercelProviderError("Deployment contains an unsafe file path.");
+    }
+    if (seen.has(file)) throw new VercelProviderError("Deployment contains duplicate file paths.");
+    seen.add(file);
+    if (!(content instanceof Uint8Array)) throw new VercelProviderError("Deployment file content must be binary data.");
+    if (content.byteLength > 100 * 1024) throw new VercelProviderError("A deployment file exceeds Nexora's 100 KB per-file limit.");
+    totalBytes += content.byteLength;
+    if (totalBytes > 6 * 1024 * 1024) throw new VercelProviderError("Deployment exceeds Nexora's 6 MB site limit.");
+    return { file, content };
+  });
+
+  const uploaded: Array<{ file: string; sha: string; size: number }> = new Array(safeFiles.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, safeFiles.length) }, async () => {
+    while (cursor < safeFiles.length) {
+      const index = cursor++;
+      const item = safeFiles[index];
+      const sha = await uploadVercelFile(item.file, item.content);
+      uploaded[index] = { file: item.file, sha, size: item.content.byteLength };
+    }
+  });
+  await Promise.all(workers);
+
+  const result = await request<VercelDeployment>("/v13/deployments?forceNew=1&skipAutoDetectionConfirmation=1", {
+    method: "POST",
+    body: JSON.stringify({
+      name: projectName,
+      project: input.projectId,
+      target: input.target ?? "preview",
+      files: uploaded,
+      projectSettings: { framework: null },
+    }),
+  });
+  if (!result.id || !result.url) throw new VercelProviderError("Vercel did not return a deployment identifier and URL.");
+  return result;
+}
+
 export async function createVercelProject(input: VercelProjectInput): Promise<VercelProject> {
   const name = input.name.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
   const repo = input.repo.trim();

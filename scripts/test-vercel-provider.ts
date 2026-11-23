@@ -2,6 +2,7 @@ import {
   addVercelProjectDomain,
   createVercelStandaloneProject,
   createVercelStaticDeployment,
+  createVercelDeploymentFromFiles,
   createVercelProject,
   getVercelDeployment,
   listVercelProjects,
@@ -36,6 +37,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v2/teams/")) return Response.json({ id: "team_test123", name: "Nexora" });
   if (url.includes("/v9/projects?")) return Response.json({ projects: [{ id: "prj_test123", name: "demo" }] });
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
+  if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
   if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/v13/deployments")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/domains")) return Response.json({ name: "example.com", verified: false });
@@ -87,6 +89,33 @@ await check("creates a preview deployment from Nexora-built static files", async
   assert(body.files[0].file === "index.html" && body.files[0].encoding === "base64", "static file not encoded correctly");
   await rejects(() => createVercelStaticDeployment({ projectId: "bad", projectName: "site", files: [{ path: "index.html", content: new Uint8Array([1]) }] }), "invalid project id accepted");
   await rejects(() => createVercelStaticDeployment({ projectId: "prj_test123", projectName: "site", files: [{ path: "../secret", content: new Uint8Array([1]) }] }), "unsafe file path accepted");
+});
+await check("uploads full static snapshots by SHA and creates a deployment", async () => {
+  calls.length = 0;
+  const result = await createVercelDeploymentFromFiles({
+    projectId: "prj_test123",
+    projectName: "customer-site",
+    files: [
+      { path: "index.html", content: new TextEncoder().encode("<h1>Nexora</h1>") },
+      { path: "assets/app.js", content: new TextEncoder().encode("console.log('ok')") },
+    ],
+  });
+  assert(result.id === "dpl_test123", "deployment not returned");
+  const uploads = calls.filter((c) => c.url.includes("/v2/files"));
+  assert(uploads.length === 2, "not all files uploaded");
+  for (const upload of uploads) {
+    const headers = new Headers(upload.init.headers);
+    assert(Boolean(headers.get("x-vercel-digest")), "SHA-1 digest header missing");
+    assert(headers.get("content-type") === "application/octet-stream", "binary upload content type missing");
+    assert(new URL(upload.url).searchParams.get("teamId") === "team_test123", "upload missing team scope");
+  }
+  const deploymentCall = calls.find((c) => c.url.includes("/v13/deployments?"));
+  assert(Boolean(deploymentCall), "deployment creation request missing");
+  const body = JSON.parse(String(deploymentCall?.init.body));
+  assert(body.files.length === 2 && body.files.every((f: { sha?: string; size?: number }) => f.sha && typeof f.size === "number"), "deployment file references missing");
+  assert(body.project === "prj_test123" && body.target === "preview", "project or preview target mismatch");
+  await rejects(() => createVercelDeploymentFromFiles({ projectId: "prj_test123", projectName: "site", files: [{ path: "../bad", content: new Uint8Array([1]) }] }), "unsafe path accepted");
+  await rejects(() => createVercelDeploymentFromFiles({ projectId: "prj_test123", projectName: "site", files: [{ path: "same.txt", content: new Uint8Array([1]) }, { path: "same.txt", content: new Uint8Array([2]) }] }), "duplicate path accepted");
 });
 await check("reads deployment status", async () => {
   const result = await getVercelDeployment("dpl_test123");
