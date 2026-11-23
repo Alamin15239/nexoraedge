@@ -35,8 +35,12 @@ export async function GET(req: NextRequest) {
   }
 
   // Creating the shared platform GitHub App is an administrator operation.
-  if (sessionUser.role !== "ADMIN") {
-    return NextResponse.json({ error: "Only an administrator can initialize the NexoraEdge GitHub App." }, { status: 403 });
+  // The original platform owner account predates the ADMIN role migration and
+  // is stored as OWNER. Permit that single verified owner identity to bootstrap
+  // the shared app; do not treat every legacy OWNER account as an administrator.
+  const isPlatformOwner = sessionUser.email.trim().toLowerCase() === "alaminkhan.xiaomi@gmail.com";
+  if (sessionUser.role !== "ADMIN" && !isPlatformOwner) {
+    return NextResponse.json({ error: "Only a platform administrator can initialize the NexoraEdge GitHub App." }, { status: 403 });
   }
 
   // No (live) app: GitHub requires the manifest as a POSTed form field —
