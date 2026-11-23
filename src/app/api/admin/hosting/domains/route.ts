@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isValidDomain, normalizeDomain, reservedDomainProblem } from "@/lib/domains";
 import { getHostingProviderForProjectProvisioning } from "@/lib/providers/registry";
 import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
+import { providerDomainPreparationProblem } from "@/lib/providers/domain-preparation";
 
 export const dynamic = "force-dynamic";
 
@@ -41,22 +42,18 @@ export async function POST(req: NextRequest) {
     select: { id: true, hostingProvider: true, providerProjectId: true },
   });
   if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
-  if (site.hostingProvider !== "nexora-static") {
-    return NextResponse.json({ error: "Provider-domain preparation is only allowed before provider activation" }, { status: 409 });
-  }
-  if (!site.providerProjectId) {
-    return NextResponse.json({ error: "Provision the provider project before attaching a domain" }, { status: 409 });
-  }
-
   const domainRow = await db.siteDomain.findUnique({
     where: { domain },
     select: { id: true, siteId: true, status: true },
   });
-  if (!domainRow || domainRow.siteId !== site.id) {
-    return NextResponse.json({ error: "Add and verify this domain on the Nexora site before provider preparation" }, { status: 409 });
-  }
-  if (domainRow.status !== "VERIFIED" && domainRow.status !== "ACTIVE") {
-    return NextResponse.json({ error: "Verify the domain's existing Nexora DNS ownership before provider preparation" }, { status: 409 });
+  const preparationProblem = providerDomainPreparationProblem({
+    hostingProvider: site.hostingProvider,
+    providerProjectId: site.providerProjectId,
+    domainSiteId: domainRow?.siteId ?? null,
+    domainStatus: domainRow?.status ?? null,
+  }, site.id);
+  if (preparationProblem) {
+    return NextResponse.json({ error: preparationProblem }, { status: 409 });
   }
 
   let provider;
