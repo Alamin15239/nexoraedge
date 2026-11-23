@@ -9,6 +9,7 @@ import { getSessionUser } from "@/lib/auth";
 import { ensureSitesSchema } from "@/lib/sites-schema";
 import { getHostingProvider } from "@/lib/providers/registry";
 import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
+import { getVercelProjectDomain } from "@/lib/providers/vercel";
 import {
   CNAME_TARGET,
   isValidDomain,
@@ -23,11 +24,17 @@ import {
 
 export const dynamic = "force-dynamic";
 
-function vercelDnsRecords(domain: string, config: Awaited<ReturnType<typeof getVercelDomainDnsConfiguration>>) {
+function vercelDnsRecords(domain: string, config: Awaited<ReturnType<typeof getVercelDomainDnsConfiguration>>, verification: Array<{ type: string; domain: string; value: string }> = []) {
   const name = domain.split(".").length === 2 ? "@" : domain;
   const records: Array<{ type: "A" | "CNAME"; name: string; value: string }> = [];
   if (config.recommendedA) records.push({ type: "A", name, value: config.recommendedA });
   if (config.recommendedCname) records.push({ type: "CNAME", name, value: config.recommendedCname });
+  for (const challenge of verification) {
+    if (challenge.type !== "TXT" && challenge.type !== "CNAME") continue;
+    if (!records.some((record) => record.type === challenge.type && record.name === challenge.domain && record.value === challenge.value)) {
+      records.push({ type: challenge.type, name: challenge.domain, value: challenge.value });
+    }
+  }
   return records;
 }
 
@@ -71,8 +78,11 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     }
     if (!site.providerProjectId) return { ...item, dnsProvider: "vercel" as const, dnsRecords: [] };
     try {
-      const config = await getVercelDomainDnsConfiguration(domainRow.domain);
-      return { ...item, dnsProvider: "vercel" as const, dnsRecords: vercelDnsRecords(domainRow.domain, config) };
+      const [config, projectDomain] = await Promise.all([
+        getVercelDomainDnsConfiguration(domainRow.domain),
+        getVercelProjectDomain(site.providerProjectId, domainRow.domain),
+      ]);
+      return { ...item, dnsProvider: "vercel" as const, dnsRecords: vercelDnsRecords(domainRow.domain, config, projectDomain.verification) };
     } catch {
       return { ...item, dnsProvider: "vercel" as const, dnsRecords: [] };
     }
@@ -141,11 +151,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     try {
       const provider = getHostingProvider("vercel");
       const attached = await provider.listDomains(site.providerProjectId);
-      if (!attached.some((item) => item.name.toLowerCase() === domain)) {
-        await provider.addDomain(site.providerProjectId, domain);
-      }
+      const existing = attached.find((item) => item.name.toLowerCase() === domain);
+      const projectDomain = existing
+        ? await getVercelProjectDomain(site.providerProjectId, domain)
+        : await provider.addDomain(site.providerProjectId, domain);
       const config = await getVercelDomainDnsConfiguration(domain);
-      dnsRecords = vercelDnsRecords(domain, config);
+      dnsRecords = vercelDnsRecords(domain, config, projectDomain.verification);
     } catch {
       return NextResponse.json({ error: "Could not attach this domain to the hosting provider or retrieve its DNS instructions." }, { status: 502 });
     }
