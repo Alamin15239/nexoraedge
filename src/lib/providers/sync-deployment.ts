@@ -29,7 +29,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
   const provider = getHostingProvider(row.hostingProvider);
   const remote = await provider.getDeployment(row.providerDeploymentId);
   const mapped = mapProviderDeploymentState(remote.readyState);
-  const url = /^https?:\\/\\//i.test(remote.url) ? remote.url : `https://${remote.url}`;
+  const url = remote.url.startsWith("https://") || remote.url.startsWith("http://") ? remote.url : `https://${remote.url}`;
   const update = await db.deployment.updateMany({
     where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
     data: {

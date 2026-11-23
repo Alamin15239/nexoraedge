@@ -14,6 +14,7 @@ import {
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
 import { getHostingProvider, isHostingProviderEnabled } from "../src/lib/providers/registry";
+import { mapProviderDeploymentState } from "../src/lib/providers/sync-deployment";
 
 let failures = 0;
 function assert(condition: unknown, message: string) {
@@ -60,6 +61,13 @@ await check("exposes Vercel through the provider-neutral contract", async () => 
   assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");
   assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function", "provider contract incomplete");
   try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }
+});
+await check("maps provider deployment lifecycle states", async () => {
+  assert(mapProviderDeploymentState("READY").status === "SUCCESS", "READY did not map to SUCCESS");
+  assert(mapProviderDeploymentState("ERROR").status === "FAILED", "ERROR did not map to FAILED");
+  assert(mapProviderDeploymentState("CANCELED").status === "CANCELED", "CANCELED did not map");
+  assert(mapProviderDeploymentState("BUILDING").status === "BUILDING", "BUILDING did not map");
+  assert(mapProviderDeploymentState("UNKNOWN").status === null, "unknown state was guessed");
 });
 await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
   assert(!isHostingProviderEnabled("vercel"), "Vercel unexpectedly enabled by credentials alone");
