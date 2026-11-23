@@ -188,7 +188,9 @@ export async function createVercelStaticDeployment(input: {
 
 async function uploadVercelFile(path: string, content: Uint8Array): Promise<string> {
   const config = readConfig();
-  const digestBuffer = await crypto.subtle.digest("SHA-1", content);
+  const digestInput = new Uint8Array(content.byteLength);
+  digestInput.set(content);
+  const digestBuffer = await crypto.subtle.digest("SHA-1", digestInput.buffer);
   const digest = Array.from(new Uint8Array(digestBuffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const url = new URL("/v2/files", API_BASE);
   url.searchParams.set("teamId", config.teamId);
@@ -204,7 +206,7 @@ async function uploadVercelFile(path: string, content: Uint8Array): Promise<stri
         "x-now-digest": digest,
         "x-now-size": String(content.byteLength),
       },
-      body: content,
+      body: digestInput.buffer,
       cache: "no-store",
       signal: AbortSignal.timeout(30_000),
     });
