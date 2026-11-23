@@ -62,6 +62,9 @@ jobs:
       - name: Test provider site serving security
         run: bun run test:provider-serving
 
+      - name: Test provider-aware custom domain verification
+        run: bun run test:provider-domain-verification
+
       - name: Type-check application source
         run: bun run typecheck
 
