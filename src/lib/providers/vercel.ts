@@ -340,7 +340,7 @@ export async function addVercelProjectDomain(projectId: string, domain: string):
   if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) {
     throw new VercelProviderError("Enter a valid domain name.");
   }
-  return request<HostingDomain>(`/v10/projects/${encodeURIComponent(projectId)}/domains`, {
+  return request<HostingDomain>(`/v9/projects/${encodeURIComponent(projectId)}/domains`, {
     method: "POST",
     body: JSON.stringify({ name: hostname }),
   });
