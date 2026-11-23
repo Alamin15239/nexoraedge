@@ -5,7 +5,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import type { SiteDomainItem, SiteDomainStatus } from "@/lib/types";
-import { listVercelProjectDomains } from "@/lib/providers/vercel";
+import { listVercelProjectDomains, verifyVercelProjectDomain } from "@/lib/providers/vercel";
 import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
 
 export const CNAME_TARGET = "cname.nexoraedge.digital";
@@ -167,7 +167,16 @@ export async function verifySiteDomain(db: PrismaClient, domainId: string): Prom
         listVercelProjectDomains(row.site.providerProjectId),
         getVercelDomainDnsConfiguration(row.domain),
       ]);
-      const attached = domains.find((item) => item.name.toLowerCase() === row.domain.toLowerCase());
+      let attached = domains.find((item) => item.name.toLowerCase() === row.domain.toLowerCase());
+      if (attached && attached.verified !== true && !dns.misconfigured) {
+        try {
+          await verifyVercelProjectDomain(row.site.providerProjectId, row.domain);
+          const refreshed = await listVercelProjectDomains(row.site.providerProjectId);
+          attached = refreshed.find((item) => item.name.toLowerCase() === row.domain.toLowerCase());
+        } catch {
+          // Keep the domain pending until Vercel confirms the ownership challenge.
+        }
+      }
       if (attached?.verified === true && !dns.misconfigured) {
         const status: SiteDomainStatus = row.status === "ACTIVE" ? "ACTIVE" : "VERIFIED";
         await db.siteDomain.update({
