@@ -24,6 +24,8 @@ export interface HostingProvider {
   verifyConnection(): Promise<{ connected: true; account: string; teamId?: string }>;
   createProject(input: { name: string; framework?: string | null; rootDirectory?: string | null }): Promise<HostingProject>;
   getDeployment(deploymentIdOrUrl: string): Promise<HostingDeployment>;
+  promoteDeployment(projectId: string, deploymentId: string): Promise<void>;
+  rollbackDeployment(projectId: string, deploymentId: string, description?: string): Promise<void>;
   deployStaticFiles(input: {
     projectId: string;
     projectName: string;
