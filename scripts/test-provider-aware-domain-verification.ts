@@ -43,6 +43,12 @@ try {
     throw new Error("Vercel-ready domain was not marked verified");
   }
 
+  const activeReady = fakeDb("ACTIVE");
+  const activeVerified = await verifySiteDomain(activeReady.db, "domain_1");
+  if (activeVerified?.status !== "ACTIVE" || activeReady.updates[0]?.status !== "ACTIVE") {
+    throw new Error("Successful verification downgraded an active domain to verified");
+  }
+
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     if (url.pathname === "/v9/projects/prj_test123/domains") {
