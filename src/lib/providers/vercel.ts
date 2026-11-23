@@ -250,7 +250,7 @@ export async function createVercelDeploymentFromFiles(input: {
   const seen = new Set<string>();
   const safeFiles = input.files.map(({ path, content }) => {
     const file = path.replace(/^\.\//, "");
-    if (!file || file.startsWith("/") || file.includes("\\\\") || file.split("/").some((part) => !part || part === "." || part === "..") || file.length > 500) {
+    if (!file || file.startsWith("/") || file.includes("\\") || file.split("/").some((part) => !part || part === "." || part === "..") || file.length > 500) {
       throw new VercelProviderError("Deployment contains an unsafe file path.");
     }
     if (seen.has(file)) throw new VercelProviderError("Deployment contains duplicate file paths.");
