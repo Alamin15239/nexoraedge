@@ -33,6 +33,7 @@ import {
   putFileContents,
 } from "@/lib/github";
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
+import { submitProviderStaticFiles } from "@/lib/providers/publish-static";
 import { encryptSecret } from "@/lib/secrets";
 
 export const WORKFLOW_PATH = ".github/workflows/nexora-build.yml";
