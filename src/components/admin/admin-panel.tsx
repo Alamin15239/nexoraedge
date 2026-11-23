@@ -21,6 +21,7 @@ import { LogoButton } from "@/components/logo";
 import { useApp } from "@/store/app";
 import { formatUSD } from "@/lib/products";
 import type { AdminStats } from "@/lib/types";
+import { HostingOperations } from "@/components/admin/hosting-operations";
 
 export function AdminPanel() {
   const { user, setView } = useApp();
@@ -110,6 +111,8 @@ export function AdminPanel() {
               Revenue, customers and orders across the whole platform.
             </p>
           </div>
+
+          <HostingOperations />
 
           {!loading && stats && (
             <>
