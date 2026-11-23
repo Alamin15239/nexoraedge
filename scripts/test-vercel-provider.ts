@@ -9,10 +9,13 @@ import {
   setVercelProjectEnv,
   verifyVercelConnection,
   VercelProviderError,
+  promoteVercelDeployment,
+  rollbackVercelDeployment,
   vercelHostingProvider,
 } from "../src/lib/providers/vercel";
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
+import { submitProviderStaticFiles } from "../src/lib/providers/publish-static";
 import { getHostingProvider, getHostingProviderForProjectProvisioning, isHostingProjectProvisioningEnabled, isHostingProviderEnabled } from "../src/lib/providers/registry";
 import { mapProviderDeploymentState, normalizeProviderDeploymentUrl, probeProviderDeployment } from "../src/lib/providers/sync-deployment";
 
@@ -45,6 +48,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v9/projects?")) return Response.json({ projects: [{ id: "prj_test123", name: "demo" }] });
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
   if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
+  if (url.includes("/v10/projects/") && url.includes("/promote/")) return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
+  if (url.includes("/v1/projects/") && url.includes("/rollback/")) return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
   if (url.includes("/v13/deployments/")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/v13/deployments")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY" });
   if (url.includes("/domains")) return Response.json({ name: "example.com", verified: false });
@@ -160,6 +165,39 @@ await check("creates a preview deployment from Nexora-built static files", async
   assert(body.files[0].file === "index.html" && body.files[0].encoding === "base64", "static file not encoded correctly");
   await rejects(() => createVercelStaticDeployment({ projectId: "bad", projectName: "site", files: [{ path: "index.html", content: new Uint8Array([1]) }] }), "invalid project id accepted");
   await rejects(() => createVercelStaticDeployment({ projectId: "prj_test123", projectName: "site", files: [{ path: "../secret", content: new Uint8Array([1]) }] }), "unsafe file path accepted");
+});
+await check("promotes staged deployments and rolls back to a previous production release", async () => {
+  calls.length = 0;
+  await promoteVercelDeployment("prj_test123", "dpl_test123");
+  await rollbackVercelDeployment("prj_test123", "dpl_test123", "test rollback");
+  const promote = calls.find((call) => call.url.includes("/v10/projects/prj_test123/promote/dpl_test123"));
+  const rollback = calls.find((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123"));
+  assert(promote?.init.method === "POST", "promotion did not use POST");
+  assert(rollback?.init.method === "POST" && new URL(rollback.url).searchParams.get("description") === "test rollback", "rollback request was malformed");
+  await rejects(() => promoteVercelDeployment("bad", "dpl_test123"), "invalid promotion project accepted");
+  await rejects(() => rollbackVercelDeployment("prj_test123", "bad"), "invalid rollback deployment accepted");
+});
+await check("publishes customer provider releases as staged previews", async () => {
+  process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING = "true";
+  calls.length = 0;
+  let saved: Record<string, unknown> | null = null;
+  const fakeDb = {
+    site: { findUnique: async () => ({ id: "site_1", subdomain: "customer", hostingProvider: "vercel", providerProjectId: "prj_test123", providerProjectName: "customer" }) },
+    deployment: {
+      findUnique: async () => ({ status: "DEPLOYING", hostingProvider: "vercel" }),
+      updateMany: async (args: any) => { saved = args.data; return { count: 1 }; },
+    },
+    deploymentLog: { create: async () => ({}) },
+  } as any;
+  try {
+    await submitProviderStaticFiles(fakeDb, "site_1", "dep_1", new Map([["index.html", { data: new TextEncoder().encode("<h1>stage</h1>"), contentType: "text/html" }]]));
+    const call = calls.find((item) => item.url.includes("/v13/deployments?"));
+    assert(Boolean(call), "staged deployment API was not called");
+    assert(JSON.parse(String(call?.init.body)).target === "preview", "customer release was sent directly to production");
+    assert(saved?.providerTarget === "preview", "staged target was not persisted");
+  } finally {
+    delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
+  }
 });
 await check("uploads full static snapshots by SHA and creates a deployment", async () => {
   calls.length = 0;
