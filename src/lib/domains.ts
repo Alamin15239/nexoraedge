@@ -13,6 +13,8 @@
 
 import type { PrismaClient } from "@prisma/client";
 import type { SiteDomainItem, SiteDomainStatus } from "@/lib/types";
+import { listVercelProjectDomains } from "@/lib/providers/vercel";
+import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
 
 export const CNAME_TARGET = "cname.nexoraedge.digital";
 export const TXT_PREFIX = "_nexora-verify";
@@ -152,10 +154,59 @@ export interface VerifyOutcome {
  * Called on add, on "Check now", and from the auto-verification loop.
  */
 export async function verifySiteDomain(db: PrismaClient, domainId: string): Promise<VerifyOutcome | null> {
-  const row = await db.siteDomain.findUnique({ where: { id: domainId } });
+  const row = await db.siteDomain.findUnique({
+    where: { id: domainId },
+    include: { site: { select: { hostingProvider: true, providerProjectId: true } } },
+  });
   if (!row) return null;
 
   const now = new Date();
+
+  // Provider-hosted sites use the provider assignment and DNS state, not Nexora DNS.
+  if (row.site.hostingProvider === "vercel") {
+    if (!row.site.providerProjectId) {
+      const message = "Vercel project is not configured for this site."; 
+      await db.siteDomain.update({ where: { id: domainId }, data: { lastCheckedAt: now, dnsError: message } });
+      return { domain: row.domain, status: row.status as SiteDomainStatus, method: null, message };
+    }
+
+    try {
+      const [domains, dns] = await Promise.all([
+        listVercelProjectDomains(row.site.providerProjectId),
+        getVercelDomainDnsConfiguration(row.domain),
+      ]);
+      const attached = domains.find((item) => item.name.toLowerCase() === row.domain.toLowerCase());
+      if (attached?.verified === true && !dns.misconfigured) {
+        const status: SiteDomainStatus = row.status === "ACTIVE" ? "ACTIVE" : "VERIFIED";
+        await db.siteDomain.update({
+          where: { id: domainId },
+          data: { status, recordType: null, dnsError: null, lastCheckedAt: now },
+        });
+        return {
+          domain: row.domain, status, method: null,
+          message: "Domain is attached to Vercel, provider-verified, and DNS is correctly configured.",
+        };
+      }
+
+      const detail = !attached
+        ? "Domain is not attached to the Vercel project yet."
+        : attached.verified !== true
+          ? "Vercel domain ownership verification is still pending."
+          : "Vercel reports DNS is misconfigured. Check the recommended records in Vercel domain settings.";
+      const broken = row.status === "VERIFIED" || row.status === "ACTIVE";
+      const status: SiteDomainStatus = broken ? "FAILED" : "PENDING";
+      await db.siteDomain.update({
+        where: { id: domainId },
+        data: { status, recordType: null, dnsError: detail, lastCheckedAt: now },
+      });
+      return { domain: row.domain, status, method: null, message: detail };
+    } catch {
+      const message = "Vercel domain verification is temporarily unavailable — will retry automatically.";
+      await db.siteDomain.update({ where: { id: domainId }, data: { lastCheckedAt: now, dnsError: message } });
+      return { domain: row.domain, status: row.status as SiteDomainStatus, method: null, message };
+    }
+  }
+
   const probe = await probeDomainDns(row.domain, row.verificationToken);
 
   if (!probe.reachable) {
