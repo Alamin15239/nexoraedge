@@ -94,7 +94,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const db = getDb();
   await ensureSitesSchema(db);
 
-  const site = await db.site.findFirst({ where: { id, userId: sessionUser.id }, select: { id: true } });
+  const site = await db.site.findFirst({
+    where: { id, userId: sessionUser.id },
+    select: { id: true, hostingProvider: true, providerProjectId: true },
+  });
   if (!site) return NextResponse.json({ error: "Site not found" }, { status: 404 });
 
   let body: { domain?: string };
