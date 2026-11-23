@@ -35,7 +35,7 @@ export function normalizeProviderDeploymentUrl(value: string): string | null {
 export async function syncProviderDeployment(db: PrismaClient, deploymentId: string): Promise<void> {
   const row = await db.deployment.findUnique({
     where: { id: deploymentId },
-    select: { id: true, hostingProvider: true, providerDeploymentId: true, status: true },
+    select: { id: true, siteId: true, repoUrl: true, branch: true, fileCount: true, totalSize: true, hostingProvider: true, providerDeploymentId: true, status: true },
   });
   if (!row || !row.providerDeploymentId || row.hostingProvider === "nexora-static") return;
   if (!ACTIVE_STATUSES.includes(row.status as typeof ACTIVE_STATUSES[number])) return;
@@ -77,6 +77,20 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
     },
   });
   if (update.count && mapped.status && mapped.status !== row.status) {
+    if (mapped.status === "SUCCESS") {
+      await db.site.update({
+        where: { id: row.siteId },
+        data: { status: "ACTIVE", lastError: null, fileCount: row.fileCount, totalSize: row.totalSize, repoUrl: row.repoUrl, branch: row.branch },
+      }).catch(() => undefined);
+    } else if (mapped.status === "FAILED") {
+      const site = await db.site.findUnique({ where: { id: row.siteId }, select: { status: true, fileCount: true } });
+      if (site && site.status !== "SUSPENDED") {
+        await db.site.update({
+          where: { id: row.siteId },
+          data: { status: site.fileCount > 0 ? "ACTIVE" : "FAILED", lastError: mapped.error },
+        }).catch(() => undefined);
+      }
+    }
     await db.deploymentLog.create({
       data: { deploymentId, level: mapped.status === "FAILED" ? "error" : "info", message: `Hosting provider status: ${remote.readyState}` },
     });

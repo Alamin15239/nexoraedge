@@ -755,8 +755,13 @@ async function finishRemoteSuccess(
   }
   await deployLog(ctx, "info", `Artifact unpacked: ${files.size} file(s), ${(sumBytes(files) / 1048576).toFixed(2)} MB`);
 
-  await deployLog(ctx, "step", "Publishing to NexoraEdge edge storage…");
   try {
+    const submittedToProvider = await submitProviderStaticFiles(db, deployment.siteId, deployment.id, files);
+    if (submittedToProvider) {
+      await deployLog(ctx, "info", "Hosting provider accepted the deployment; waiting for its READY status.");
+      return;
+    }
+    await deployLog(ctx, "step", "Publishing to NexoraEdge edge storage…");
     await publishFiles(db, ctx, deployment.siteId, files, deployment.owner, deployment.repo, deployment.id);
   } catch {
     await failRemote(db, deployment.id, "Could not publish the built files atomically. The previous site version was preserved.");

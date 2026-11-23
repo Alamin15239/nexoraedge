@@ -5,6 +5,7 @@ import type { PrismaClient } from "@prisma/client";
 import { SiteError, slugifySubdomain, isValidSubdomain, subdomainProblem } from "@/lib/sites";
 import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
+import { getHostingProvider } from "@/lib/providers/registry";
 
 export const ACTIVE_STATUSES = new Set(["QUEUED", "BUILDING", "DEPLOYING"]);
 export const TERMINAL_STATUSES = new Set(["SUCCESS", "FAILED", "CANCELED"]);
@@ -73,7 +74,7 @@ export function toDeploymentItem(
     providerTarget: d.providerTarget,
     siteSubdomain: sub,
     siteName: d.site?.name ?? null,
-    url: sub && d.status === "SUCCESS" ? `/s/${sub}` : null,
+    url: d.status === "SUCCESS" ? (d.providerDeploymentUrl ?? (sub ? `/s/${sub}` : null)) : null,
   };
 }
 
@@ -131,10 +132,16 @@ export async function createDeployment(
   // Subdomain handling: reuse the existing site or claim a new slug.
   let siteId = input.siteId ?? null;
   let subdomain = "";
+  let hostingProvider = "nexora-static";
   if (siteId) {
-    const site = await db.site.findFirst({ where: { id: siteId, userId: input.userId }, select: { subdomain: true } });
+    const site = await db.site.findFirst({ where: { id: siteId, userId: input.userId }, select: { subdomain: true, hostingProvider: true, providerProjectId: true } });
     if (!site) throw new SiteError("Site not found");
     subdomain = site.subdomain;
+    hostingProvider = site.hostingProvider;
+    if (hostingProvider !== "nexora-static") {
+      try { getHostingProvider(hostingProvider); } catch { throw new SiteError("This site's hosting provider is not enabled for customer deployments."); }
+      if (!site.providerProjectId) throw new SiteError("The site's hosting provider project has not been provisioned.");
+    }
   } else {
     subdomain = slugifySubdomain(input.subdomain || repo);
     if (!isValidSubdomain(subdomain)) {
@@ -169,6 +176,7 @@ export async function createDeployment(
       repoUrl: `https://github.com/${owner}/${repo}`,
       branch,
       status: "QUEUED",
+      hostingProvider,
     },
     select: { id: true, status: true },
   });

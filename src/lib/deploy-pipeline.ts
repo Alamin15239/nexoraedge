@@ -21,6 +21,7 @@ import {
   startRemoteBuild,
 } from "@/lib/remote-build";
 import { decryptSecret } from "@/lib/secrets";
+import { submitProviderStaticFiles } from "@/lib/providers/publish-static";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -305,8 +306,9 @@ async function fetchPrivateTree(ctx: Ctx): Promise<Files> {
 
 /* ---------- publishing ---------- */
 
-async function publish(ctx: Ctx, files: Files): Promise<void> {
+async function publish(ctx: Ctx, files: Files): Promise<boolean> {
   const { db, opts } = ctx;
+  if (await submitProviderStaticFiles(db, opts.siteId, opts.deploymentId, files)) return true;
   const rows = [...files.entries()].map(([path, file]) => ({
     siteId: opts.siteId,
     path,
@@ -335,6 +337,7 @@ async function publish(ctx: Ctx, files: Files): Promise<void> {
       },
     });
   }, { maxWait: 10_000, timeout: 120_000 });
+  return false;
 }
 
 /* ---------- main pipeline ---------- */
@@ -449,7 +452,8 @@ export async function runDeployment(db: PrismaClient, opts: PipelineOpts): Promi
     if (await isCanceled(ctx)) throw new SiteError("__canceled__");
     await setStatus(ctx, "DEPLOYING");
 
-    await publish(ctx, files);
+    const submittedToProvider = await publish(ctx, files);
+    if (submittedToProvider) return;
 
     const duration = ((Date.now() - started) / 1000).toFixed(1);
     const sub = await db.site.findUnique({ where: { id: opts.siteId }, select: { subdomain: true } });
