@@ -73,24 +73,28 @@ model Invoice {
 }
 
 model Site {
-  id        String   @id @default(cuid())
-  userId    String
-  subdomain String   @unique
-  name      String
-  repoUrl   String
-  branch    String   @default("main")
-  fileCount Int      @default(0)
-  totalSize Int      @default(0)
-  status    String   @default("ACTIVE")
-  lastError String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  files        SiteFile[]
-  deployments  Deployment[]
-  domains      SiteDomain[]
-  envVars      SiteEnvVar[]
+  id                    String   @id @default(cuid())
+  userId                String
+  subdomain             String   @unique
+  name                  String
+  repoUrl               String
+  branch                String   @default("main")
+  fileCount             Int      @default(0)
+  totalSize             Int      @default(0)
+  status                String   @default("ACTIVE")
+  lastError             String?
+  hostingProvider       String   @default("nexora-static")
+  providerProjectId     String?
+  providerProjectName   String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  user                  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  files                 SiteFile[]
+  deployments           Deployment[]
+  domains               SiteDomain[]
+  envVars               SiteEnvVar[]
   @@index([userId])
+  @@index([hostingProvider, providerProjectId])
 }
 
 model SiteDomain {
@@ -134,28 +138,34 @@ model SiteFile {
 }
 
 model Deployment {
-  id            String    @id @default(cuid())
-  userId        String
-  siteId        String
-  owner         String
-  repo          String
-  repoUrl       String
-  branch        String
-  commitSha     String?
-  commitMessage String?
-  status        String    @default("QUEUED")
-  error         String?
-  fileCount     Int       @default(0)
-  totalSize     Int       @default(0)
-  warnings      String    @default("")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  finishedAt    DateTime?
-  site          Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  logs          DeploymentLog[]
-  remoteBuildSecret RemoteBuildSecret?
+  id                    String    @id @default(cuid())
+  userId                String
+  siteId                String
+  owner                 String
+  repo                  String
+  repoUrl               String
+  branch                String
+  commitSha             String?
+  commitMessage         String?
+  status                String    @default("QUEUED")
+  error                 String?
+  fileCount             Int       @default(0)
+  totalSize             Int       @default(0)
+  warnings              String    @default("")
+  hostingProvider       String    @default("nexora-static")
+  providerDeploymentId  String?
+  providerDeploymentUrl String?
+  providerStatus        String?
+  providerTarget        String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  finishedAt            DateTime?
+  site                  Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  logs                  DeploymentLog[]
+  remoteBuildSecret     RemoteBuildSecret?
   @@index([userId])
   @@index([siteId])
+  @@index([hostingProvider, providerDeploymentId])
 }
 
 model DeploymentLog {
