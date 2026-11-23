@@ -163,6 +163,7 @@ await check("uploads full static snapshots by SHA and creates a deployment", asy
   assert(body.files.length === 2 && body.files.every((f: { sha?: string; size?: number }) => f.sha && typeof f.size === "number"), "deployment file references missing");
   assert(body.project === "prj_test123" && body.target === "preview", "project or preview target mismatch");
   await rejects(() => createVercelDeploymentFromFiles({ projectId: "prj_test123", projectName: "site", files: [{ path: "../bad", content: new Uint8Array([1]) }] }), "unsafe path accepted");
+  await rejects(() => createVercelDeploymentFromFiles({ projectId: "prj_test123", projectName: "site", files: [{ path: "assets\\..\\secret.txt", content: new Uint8Array([1]) }] }), "backslash path traversal accepted");
   await rejects(() => createVercelDeploymentFromFiles({ projectId: "prj_test123", projectName: "site", files: [{ path: "same.txt", content: new Uint8Array([1]) }, { path: "same.txt", content: new Uint8Array([2]) }] }), "duplicate path accepted");
 });
 await check("reads deployment status", async () => {
