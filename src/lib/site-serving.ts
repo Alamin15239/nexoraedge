@@ -61,9 +61,6 @@ export async function serveProviderSite(
       method: "GET",
       headers: {
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        ...(incoming.headers.get("accept-language")
-          ? { "accept-language": incoming.headers.get("accept-language")! }
-          : {}),
       },
       cache: "no-store",
       redirect: "manual",
@@ -79,7 +76,7 @@ export async function serveProviderSite(
   }
 
   const headers = new Headers();
-  for (const name of ["content-type", "content-encoding", "etag", "last-modified"]) {
+  for (const name of ["content-type", "etag", "last-modified"]) {
     const value = response.headers.get(name);
     if (value) headers.set(name, value);
   }
