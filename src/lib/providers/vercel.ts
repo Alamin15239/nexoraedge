@@ -1,5 +1,5 @@
 import { getRuntimeEnv } from "@/lib/runtime-env";
-import type { HostingProvider } from "./contract";
+import type { HostingDomain, HostingProvider } from "./contract";
 
 
 const API_BASE = "https://api.vercel.com";
@@ -334,13 +334,13 @@ export async function rollbackVercelDeployment(projectId: string, deploymentId: 
   const suffix = query.size ? "?" + query.toString() : "";
   await request<unknown>("/v1/projects/" + encodeURIComponent(projectId) + "/rollback/" + encodeURIComponent(deploymentId) + suffix, { method: "POST" });
 }
-export async function addVercelProjectDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }> {
+export async function addVercelProjectDomain(projectId: string, domain: string): Promise<HostingDomain> {
   if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
   const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
   if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) {
     throw new VercelProviderError("Enter a valid domain name.");
   }
-  return request<{ name: string; verified?: boolean }>(`/v10/projects/${encodeURIComponent(projectId)}/domains`, {
+  return request<HostingDomain>(`/v10/projects/${encodeURIComponent(projectId)}/domains`, {
     method: "POST",
     body: JSON.stringify({ name: hostname }),
   });
@@ -355,9 +355,24 @@ export async function removeVercelProjectDomain(projectId: string, domain: strin
   }
   await request<unknown>("/v9/projects/" + encodeURIComponent(projectId) + "/domains/" + encodeURIComponent(hostname), { method: "DELETE" });
 }
-export async function listVercelProjectDomains(projectId: string): Promise<Array<{ name: string; verified?: boolean }>> {
+/** Read the full project-domain record, including ownership verification challenges. */
+export async function getVercelProjectDomain(projectId: string, domain: string): Promise<HostingDomain> {
   if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
-  const result = await request<{ domains?: Array<{ name: string; verified?: boolean }> }>(
+  const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) throw new VercelProviderError("Enter a valid domain name.");
+  return request<HostingDomain>("/v9/projects/" + encodeURIComponent(projectId) + "/domains/" + encodeURIComponent(hostname));
+}
+
+/** Ask Vercel to re-check a project domain after DNS changes. */
+export async function verifyVercelProjectDomain(projectId: string, domain: string): Promise<void> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
+  const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) throw new VercelProviderError("Enter a valid domain name.");
+  await request<unknown>("/v9/projects/" + encodeURIComponent(projectId) + "/domains/" + encodeURIComponent(hostname) + "/verify", { method: "POST" });
+}
+export async function listVercelProjectDomains(projectId: string): Promise<HostingDomain[]> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
+  const result = await request<{ domains?: HostingDomain[] }>(
     `/v9/projects/${encodeURIComponent(projectId)}/domains`
   );
   return Array.isArray(result.domains) ? result.domains : [];
