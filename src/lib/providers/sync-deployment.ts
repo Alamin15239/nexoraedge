@@ -23,14 +23,33 @@ export function normalizeProviderDeploymentUrl(value: string): string | null {
   const candidate = raw.startsWith("https://") || raw.startsWith("http://") ? raw : `https://${raw}`;
   try {
     const parsed = new URL(candidate);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return null;
+    if (!(parsed.hostname === "vercel.app" || parsed.hostname.endsWith(".vercel.app"))) return null;
     return parsed.toString();
   } catch {
     return null;
   }
 }
 
+/** Lightweight smoke test of the immutable deployment URL before marking it successful. */
+export async function probeProviderDeployment(value: string): Promise<{ healthy: boolean; status: number | null }> {
+  const url = normalizeProviderDeploymentUrl(value);
+  if (!url) return { healthy: false, status: null };
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { range: "bytes=0-0", accept: "text/html,*/*;q=0.8" },
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const healthy = response.status >= 200 && response.status < 300;
+    await response.body?.cancel().catch(() => undefined);
+    return { healthy, status: response.status };
+  } catch {
+    return { healthy: false, status: null };
+  }
+}
 /** Throttled, race-safe provider status reconciliation for an existing provider deployment. */
 export async function syncProviderDeployment(db: PrismaClient, deploymentId: string): Promise<void> {
   const row = await db.deployment.findUnique({
@@ -66,6 +85,31 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
 
   const mapped = mapProviderDeploymentState(remote.readyState);
   const url = normalizeProviderDeploymentUrl(remote.url);
+  if (mapped.status === "SUCCESS" && !url) {
+    await db.deployment.updateMany({
+      where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+      data: { providerStatus: remote.readyState.slice(0, 80), status: "FAILED", error: "The hosting provider returned an invalid deployment URL.", finishedAt: new Date() },
+    });
+    await db.deploymentLog.create({
+      data: { deploymentId, level: "error", message: "Provider marked the deployment ready but returned an invalid deployment URL; Nexora rejected it." },
+    }).catch(() => undefined);
+    return;
+  }
+  if (mapped.status === "SUCCESS" && url) {
+    const health = await probeProviderDeployment(url);
+    if (!health.healthy) {
+      await db.deployment.updateMany({
+        where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+        data: { providerStatus: remote.readyState.slice(0, 80), providerDeploymentUrl: url, providerTarget: remote.target ?? null },
+      });
+      await db.deploymentLog.create({
+        data: { deploymentId, level: "warn", message: health.status
+          ? `Provider reports READY, but smoke test returned HTTP ${health.status}; Nexora will retry before marking it successful.`
+          : "Provider reports READY, but the smoke test could not reach the site; Nexora will retry before marking it successful." },
+      }).catch(() => undefined);
+      return;
+    }
+  }
   const update = await db.deployment.updateMany({
     where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
     data: {
@@ -78,16 +122,23 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
   });
   if (update.count && mapped.status && mapped.status !== row.status) {
     if (mapped.status === "SUCCESS") {
-      await db.site.update({
-        where: { id: row.siteId },
+      await db.site.updateMany({
+        where: { id: row.siteId, status: { not: "SUSPENDED" } },
         data: { status: "ACTIVE", lastError: null, fileCount: row.fileCount, totalSize: row.totalSize, repoUrl: row.repoUrl, branch: row.branch },
       }).catch(() => undefined);
     } else if (mapped.status === "FAILED") {
-      const site = await db.site.findUnique({ where: { id: row.siteId }, select: { status: true, fileCount: true } });
+      const [site, previousSuccess] = await Promise.all([
+        db.site.findUnique({ where: { id: row.siteId }, select: { status: true } }),
+        db.deployment.findFirst({
+          where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS" },
+          select: { id: true },
+          orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+        }),
+      ]);
       if (site && site.status !== "SUSPENDED") {
         await db.site.update({
           where: { id: row.siteId },
-          data: { status: site.fileCount > 0 ? "ACTIVE" : "FAILED", lastError: mapped.error },
+          data: { status: previousSuccess ? "ACTIVE" : "FAILED", lastError: mapped.error },
         }).catch(() => undefined);
       }
     }
