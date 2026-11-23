@@ -1,15 +1,7 @@
-/* Custom-domain support (Vercel-style): domains registered at any provider are
-   pointed at NexoraEdge with DNS records and verified automatically.
-
-   Verification methods (either is enough):
-   - CNAME  <domain>  →  cname.nexoraedge.digital        (subdomains / www)
-   - TXT    _nexora-verify.<domain> = nexora-verify=<token>  (apex domains,
-     where CNAME is not allowed by most DNS providers)
-
-   DNS is resolved through Google's DNS-over-HTTPS endpoint using fetch, which works
-   in serverless runtimes without opening UDP sockets. Statuses:
-   PENDING → VERIFIED (records resolve) → ACTIVE (real traffic was served).
-   FAILED = records used to verify but no longer do. */
+/* Custom-domain verification supports Nexora-routed and provider-managed DNS.
+   Nexora-hosted sites use the platform CNAME/TXT challenge. Vercel-hosted sites
+   use project attachment, provider ownership verification, and provider DNS state.
+   Nexora DNS checks use DNS-over-HTTPS so they work in serverless runtimes. */
 
 import type { PrismaClient } from "@prisma/client";
 import type { SiteDomainItem, SiteDomainStatus } from "@/lib/types";
@@ -232,9 +224,10 @@ export async function verifySiteDomain(db: PrismaClient, domainId: string): Prom
         lastCheckedAt: now,
       },
     });
+    const status: SiteDomainStatus = row.status === "ACTIVE" ? "ACTIVE" : "VERIFIED";
     return {
       domain: row.domain,
-      status: "VERIFIED",
+      status,
       method: probe.method,
       message: `Domain verified via ${probe.method} record`,
     };
