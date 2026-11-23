@@ -50,6 +50,9 @@ jobs:
       - name: Test Vercel provider adapter
         run: bun run test:vercel-provider
 
+      - name: Test Vercel domain DNS inspection
+        run: bun run test:vercel-domains
+
       - name: Type-check application source
         run: bun run typecheck
 
