@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { ensureSitesSchema } from "@/lib/sites-schema";
 import { getSessionUser } from "@/lib/auth";
 import { isValidDomain, normalizeDomain, reservedDomainProblem } from "@/lib/domains";
 import { getHostingProviderForProjectProvisioning } from "@/lib/providers/registry";
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
   if (reserved) return NextResponse.json({ error: reserved }, { status: 400 });
 
   const db = getDb();
+  await ensureSitesSchema(db);
   const site = await db.site.findUnique({
     where: { id: siteId },
     select: { id: true, hostingProvider: true, providerProjectId: true },
@@ -64,7 +66,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const attached = await provider.addDomain(site.providerProjectId, domain);
+    const existingDomains = await provider.listDomains(site.providerProjectId);
+    const attached = existingDomains.find((item) => item.name.toLowerCase() === domain)
+      ?? await provider.addDomain(site.providerProjectId, domain);
     const dns = await getVercelDomainDnsConfiguration(domain);
     return NextResponse.json({
       domain: attached.name,
@@ -76,7 +80,7 @@ export async function POST(req: NextRequest) {
     }, { status: 200 });
   } catch {
     return NextResponse.json({
-      error: "Could not attach or inspect the provider domain. No Nexora hosting or DNS settings were changed.",
+      error: "Could not complete provider domain preparation. The provider attachment may already exist; retry to inspect DNS. Nexora DNS and customer traffic were not changed.",
     }, { status: 502 });
   }
 }
