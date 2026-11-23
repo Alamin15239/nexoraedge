@@ -42,6 +42,8 @@ try {
   upstreamCalls = 0;
   const traversal = await serveProviderSite(fakeDb, "site_1", ["..", "secret"], "https://demo.nexoraedge.digital/");
   if (traversal.status !== 404 || upstreamCalls !== 0) throw new Error("provider proxy did not reject traversal");
+  const backslash = await serveProviderSite(fakeDb, "site_1", ["assets\\\\..\\\\secret.txt"], "https://demo.nexoraedge.digital/");
+  if (backslash.status !== 404 || upstreamCalls !== 0) throw new Error("provider proxy did not reject backslash traversal");
 
   const invalidDb = {
     deployment: {
