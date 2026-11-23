@@ -118,11 +118,14 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
     const health = await probeProviderDeployment(url);
     const isProduction = remote.target?.toLowerCase() === "production";
     if (!health.healthy && isProduction) {
-      const previous = await db.deployment.findFirst({
-        where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
-        select: { providerDeploymentId: true },
-        orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
-      });
+      const [previous, siteState] = await Promise.all([
+        db.deployment.findFirst({
+          where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
+          select: { providerDeploymentId: true },
+          orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+        }),
+        db.site.findUnique({ where: { id: row.siteId }, select: { status: true } }),
+      ]);
       let rolledBack = false;
       let rollbackError: string | null = null;
       if (previous?.providerDeploymentId && row.site.providerProjectId) {
@@ -144,17 +147,19 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
         data: { providerStatus: remote.readyState.slice(0, 80), providerDeploymentUrl: url, providerTarget: remote.target ?? null, status: "FAILED", error: message, finishedAt: new Date() },
       });
-      await db.site.update({
-        where: { id: row.siteId },
-        data: {
-          status: rolledBack ? "ACTIVE" : "FAILED",
-          lastError: rolledBack
-            ? `${message} Traffic was rolled back to the previous successful release.`
-            : rollbackError
-              ? `${message} ${rollbackError} Manual recovery may be required.`
-              : `${message} No previous successful release was available for rollback.`,
-        },
-      }).catch(() => undefined);
+      if (siteState && siteState.status !== "SUSPENDED") {
+        await db.site.update({
+          where: { id: row.siteId },
+          data: {
+            status: rolledBack ? "ACTIVE" : "FAILED",
+            lastError: rolledBack
+              ? `${message} Traffic was rolled back to the previous successful release.`
+              : rollbackError
+                ? `${message} ${rollbackError} Manual recovery may be required.`
+                : `${message} No previous successful release was available for rollback.`,
+          },
+        }).catch(() => undefined);
+      }
       await db.deploymentLog.create({
         data: { deploymentId, level: "error", message: rolledBack
           ? `${message} Production traffic was rolled back to the previous successful deployment.`
