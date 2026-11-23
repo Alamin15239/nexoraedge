@@ -148,7 +148,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!site.providerProjectId) {
       return NextResponse.json({ error: "This site's Vercel project has not been provisioned." }, { status: 409 });
     }
-    let provider;
+    let provider: ReturnType<typeof getHostingProvider>;
     try {
       provider = getHostingProvider("vercel");
     } catch {
