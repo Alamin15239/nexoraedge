@@ -25,6 +25,7 @@ export function HostingOperations() {
   const [busy, setBusy] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, PreviewResult>>({});
   const [domains, setDomains] = useState<Record<string, string>>({});
+  const [domainResults, setDomainResults] = useState<Record<string, { title: string; data: unknown }>>({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -47,7 +48,7 @@ export function HostingOperations() {
     return data;
   }
 
-  async function run(site: Site, operation: "provision" | "preview" | "domain") {
+  async function run(site: Site, operation: "provision" | "preview" | "domain" | "verify-domain") {
     const key = site.id + ":" + operation;
     setBusy(key);
     try {
@@ -64,9 +65,16 @@ export function HostingOperations() {
         const domain = (domains[site.id] ?? "").trim();
         if (!domain) throw new Error("Enter a custom domain first.");
         const result = await post("/api/admin/hosting/domains", { siteId: site.id, domain });
-        toast.success("Domain attached to provider project. Review the returned DNS records before making any DNS changes.");
+        setDomainResults((old) => ({ ...old, [site.id]: { title: "Provider domain attachment", data: result } }));
+        toast.success("Domain attached. Review DNS instructions before making any DNS changes.");
         await refresh();
-        window.alert(JSON.stringify(result.dns, null, 2));
+      } else {
+        const domain = (domains[site.id] ?? "").trim();
+        if (!domain) throw new Error("Enter a custom domain first.");
+        const result = await post("/api/admin/hosting/domains/verify", { siteId: site.id, domain });
+        setDomainResults((old) => ({ ...old, [site.id]: { title: "Domain readiness check", data: result } }));
+        toast.success(result.readyToActivate ? "Domain checks passed. Activation still requires separate approval." : "Domain readiness check completed; review the blockers.");
+        await refresh();
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Hosting operation failed");
@@ -115,8 +123,14 @@ export function HostingOperations() {
                 {site.providerProjectId && <div className="flex gap-2 min-w-[260px]">
                   <Input className="h-9 text-xs" placeholder="customer-domain.com" value={domains[site.id] ?? ""} onChange={(e) => setDomains((old) => ({ ...old, [site.id]: e.target.value }))} />
                   <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "domain")}>Attach domain</Button>
+                  <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "verify-domain")}>Check readiness</Button>
                 </div>}
               </div>
+              {domainResults[site.id] && <div className="rounded-lg bg-white/[0.03] p-3 space-y-2">
+                <p className="text-sm font-medium">{domainResults[site.id].title}</p>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted-foreground">{JSON.stringify(domainResults[site.id].data, null, 2)}</pre>
+                <p className="text-[11px] text-muted-foreground">Readiness checks are informational only. No DNS records, hosting provider, or customer traffic were changed.</p>
+              </div>}
               {preview && <div className="rounded-lg bg-white/[0.03] p-3 space-y-2">
                 <div className="flex items-center gap-2 text-sm">{preview.previewHealthy ? <ShieldCheck className="h-4 w-4 text-emerald-400" /> : <AlertTriangle className="h-4 w-4 text-amber-400" />} Preview {preview.previewHealthy ? "healthy" : "not healthy yet"} · {preview.providerStatus}</div>
                 <a className="text-xs underline break-all inline-flex items-center gap-1" href={preview.previewUrl} target="_blank" rel="noreferrer">Open preview <ExternalLink className="h-3 w-3" /></a>
