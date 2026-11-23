@@ -13,7 +13,7 @@ import {
 } from "../src/lib/providers/vercel";
 
 import { selectHostingProvider } from "../src/lib/providers/contract";
-import { getHostingProvider, isHostingProviderEnabled } from "../src/lib/providers/registry";
+import { getHostingProvider, getHostingProviderForProjectProvisioning, isHostingProjectProvisioningEnabled, isHostingProviderEnabled } from "../src/lib/providers/registry";
 import { mapProviderDeploymentState, normalizeProviderDeploymentUrl } from "../src/lib/providers/sync-deployment";
 
 let failures = 0;
@@ -34,6 +34,7 @@ let mode: "ok" | "unauthorized" = "ok";
 process.env.VERCEL_TOKEN = "test-token-never-real";
 process.env.VERCEL_TEAM_ID = "team_test123";
 delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
+delete process.env.NEXORA_ENABLE_VERCEL_PROJECT_PROVISIONING;
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
@@ -68,6 +69,17 @@ await check("normalizes provider deployment URLs safely", async () => {
   assert(normalizeProviderDeploymentUrl("javascript:alert(1)") === null, "unsafe protocol accepted");
   assert(normalizeProviderDeploymentUrl("https://user:pass@example.com") === null, "credential URL accepted");
   assert(normalizeProviderDeploymentUrl("") === null, "empty URL accepted");
+});
+await check("keeps empty-project provisioning behind a separate admin feature gate", async () => {
+  assert(!isHostingProjectProvisioningEnabled("vercel"), "project provisioning unexpectedly enabled");
+  let blocked = false;
+  try { getHostingProviderForProjectProvisioning("vercel"); } catch (error) { blocked = error instanceof Error && error.message.includes("disabled"); }
+  assert(blocked, "project provisioning gate did not block");
+  process.env.NEXORA_ENABLE_VERCEL_PROJECT_PROVISIONING = "true";
+  assert(isHostingProjectProvisioningEnabled("vercel"), "project provisioning flag ignored");
+  assert(getHostingProviderForProjectProvisioning("vercel") === vercelHostingProvider, "wrong project provisioning provider");
+  assert(!isHostingProviderEnabled("vercel"), "project provisioning enabled customer hosting");
+  delete process.env.NEXORA_ENABLE_VERCEL_PROJECT_PROVISIONING;
 });
 await check("maps provider deployment lifecycle states", async () => {
   assert(mapProviderDeploymentState("READY").status === "SUCCESS", "READY did not map to SUCCESS");
