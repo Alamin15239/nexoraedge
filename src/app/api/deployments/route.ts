@@ -6,6 +6,7 @@ import { createDeployment, toDeploymentItem } from "@/lib/deploy-service";
 import { parseRepoInput, SiteError } from "@/lib/sites";
 import { GhError, getUserToken } from "@/lib/github";
 import { advanceRemoteBuild } from "@/lib/remote-build";
+import { syncProviderDeployment } from "@/lib/providers/sync-deployment";
 
 export const dynamic = "force-dynamic";
 
@@ -16,17 +17,28 @@ export async function GET() {
 
   const db = getDb();
   await ensureSitesSchema(db);
-  const rows = await db.deployment.findMany({
+  let rows = await db.deployment.findMany({
     where: { userId: sessionUser.id },
     orderBy: { createdAt: "desc" },
     take: 30,
     include: { site: { select: { subdomain: true, name: true } } },
   });
 
+  const providerRows = rows.filter((row) => row.hostingProvider !== "nexora-static" && row.providerDeploymentId).slice(0, 5);
+  if (providerRows.length) {
+    await Promise.all(providerRows.map((row) => syncProviderDeployment(db, row.id).catch(() => undefined)));
+    rows = await db.deployment.findMany({
+      where: { userId: sessionUser.id },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      include: { site: { select: { subdomain: true, name: true } } },
+    });
+  }
+
   // Keep remote builds moving even when no monitor is open: the dashboard
   // polls this list every 3s while anything is active. Each advance logs its
   // own progress; the next poll continues where it stopped.
-  const building = rows.filter((r) => r.status === "BUILDING").slice(0, 2);
+  const building = rows.filter((r) => r.hostingProvider === "nexora-static" && r.status === "BUILDING").slice(0, 2);
   if (building.length > 0) {
     const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
     for (const row of building) {

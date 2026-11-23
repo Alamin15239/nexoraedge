@@ -5,6 +5,7 @@ import { ensureSitesSchema } from "@/lib/sites-schema";
 import { toDeploymentItem } from "@/lib/deploy-service";
 import { getUserToken } from "@/lib/github";
 import { advanceRemoteBuild } from "@/lib/remote-build";
+import { syncProviderDeployment } from "@/lib/providers/sync-deployment";
 
 export const dynamic = "force-dynamic";
 
@@ -22,15 +23,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const db = getDb();
   await ensureSitesSchema(db);
 
-  const deployment = await db.deployment.findFirst({
+  let deployment = await db.deployment.findFirst({
     where: { id, userId: sessionUser.id },
     include: { site: { select: { subdomain: true, name: true } } },
   });
   if (!deployment) return NextResponse.json({ error: "Deployment not found" }, { status: 404 });
 
+  if (deployment.hostingProvider !== "nexora-static" && deployment.providerDeploymentId) {
+    await syncProviderDeployment(db, deployment.id).catch(() => undefined);
+    deployment = await db.deployment.findFirst({
+      where: { id, userId: sessionUser.id },
+      include: { site: { select: { subdomain: true, name: true } } },
+    }) ?? deployment;
+  }
+
   // Remote builds (GitHub Actions) are driven by client polling: every status
   // poll runs one throttled advance step detached.
-  if (deployment.status === "BUILDING") {
+  if (deployment.hostingProvider === "nexora-static" && deployment.status === "BUILDING") {
     const ghToken = await getUserToken(db, sessionUser.id).catch(() => null);
     void advanceRemoteBuild(db, id, ghToken).catch(() => undefined);
   }

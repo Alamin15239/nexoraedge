@@ -157,6 +157,7 @@ model Deployment {
   providerDeploymentUrl String?
   providerStatus        String?
   providerTarget        String?
+  lastProviderSyncAt    DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   finishedAt            DateTime?

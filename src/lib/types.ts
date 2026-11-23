@@ -83,6 +83,10 @@ export interface DeploymentItem {
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
+  hostingProvider: string;
+  providerDeploymentUrl: string | null;
+  providerStatus: string | null;
+  providerTarget: string | null;
   siteSubdomain: string | null;
   siteName: string | null;
   url: string | null;

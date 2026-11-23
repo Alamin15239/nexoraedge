@@ -42,6 +42,10 @@ export function toDeploymentItem(
     createdAt: Date;
     updatedAt: Date;
     finishedAt: Date | null;
+    hostingProvider: string;
+    providerDeploymentUrl: string | null;
+    providerStatus: string | null;
+    providerTarget: string | null;
     site?: { subdomain: string; name: string } | null;
   }
 ): import("@/lib/types").DeploymentItem {
@@ -63,6 +67,10 @@ export function toDeploymentItem(
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
     finishedAt: d.finishedAt?.toISOString() ?? null,
+    hostingProvider: d.hostingProvider,
+    providerDeploymentUrl: d.providerDeploymentUrl,
+    providerStatus: d.providerStatus,
+    providerTarget: d.providerTarget,
     siteSubdomain: sub,
     siteName: d.site?.name ?? null,
     url: sub && d.status === "SUCCESS" ? `/s/${sub}` : null,
