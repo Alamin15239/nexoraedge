@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { issueAuthEmailToken, EmailDeliveryError } from "@/lib/email";
+import { issueAuthEmailToken } from "@/lib/email";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
