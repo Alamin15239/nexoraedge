@@ -147,11 +147,11 @@ await check("promotes only after staging health checks and rolls back an unhealt
     assert(siteStatus === "ACTIVE", "healthy production site was not activated");
     mockedHealthStatus = 503;
     let rollbackSiteStatus = "";
-    let failedStatus: Record<string, unknown> | null = null;
+    const failedStatus: { current?: Record<string, unknown> } = {};
     const failingDb = {
       deployment: {
         findUnique: async () => ({ ...row, id: "dep_2", providerDeploymentId: "dpl_test123" }),
-        updateMany: async (args: any) => { failedStatus = args.data; return { count: 1 }; },
+        updateMany: async (args: any) => { failedStatus.current = args.data; return { count: 1 }; },
         findFirst: async () => ({ providerDeploymentId: "dpl_test123" }),
       },
       deploymentLog: { create: async () => ({}) },
@@ -162,7 +162,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
     } as any;
     await syncProviderDeployment(failingDb, "dep_2");
     assert(calls.some((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123")), "unhealthy production release did not request rollback");
-    assert(failedStatus?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
+    assert(failedStatus.current?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
   } finally {
     delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
     mockedRemoteTarget = "preview";
@@ -233,12 +233,12 @@ await check("promotes staged deployments and rolls back to a previous production
 await check("publishes customer provider releases as staged previews", async () => {
   process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING = "true";
   calls.length = 0;
-  let saved: Record<string, unknown> | null = null;
+  const saved: { current?: Record<string, unknown> } = {};
   const fakeDb = {
     site: { findUnique: async () => ({ id: "site_1", subdomain: "customer", hostingProvider: "vercel", providerProjectId: "prj_test123", providerProjectName: "customer" }) },
     deployment: {
       findUnique: async () => ({ status: "DEPLOYING", hostingProvider: "vercel" }),
-      updateMany: async (args: any) => { saved = args.data; return { count: 1 }; },
+      updateMany: async (args: any) => { saved.current = args.data; return { count: 1 }; },
     },
     deploymentLog: { create: async () => ({}) },
   } as any;
@@ -247,7 +247,7 @@ await check("publishes customer provider releases as staged previews", async () 
     const call = calls.find((item) => item.url.includes("/v13/deployments?"));
     assert(Boolean(call), "staged deployment API was not called");
     assert(JSON.parse(String(call?.init.body)).target === "preview", "customer release was sent directly to production");
-    assert(saved?.providerTarget === "preview", "staged target was not persisted");
+    assert(saved.current?.providerTarget === "preview", "staged target was not persisted");
   } finally {
     delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
   }
