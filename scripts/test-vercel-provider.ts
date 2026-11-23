@@ -10,6 +10,7 @@ import {
   verifyVercelConnection,
   VercelProviderError,
   promoteVercelDeployment,
+  removeVercelProjectDomain,
   rollbackVercelDeployment,
   vercelHostingProvider,
 } from "../src/lib/providers/vercel";
@@ -69,7 +70,7 @@ async function check(name: string, fn: () => Promise<void>) {
 await check("exposes Vercel through the provider-neutral contract", async () => {
   assert(vercelHostingProvider.id === "vercel", "provider id mismatch");
   assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");
-  assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function", "provider contract incomplete");
+  assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function" && typeof vercelHostingProvider.removeDomain === "function", "provider contract incomplete");
   try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }
 });
 await check("normalizes provider deployment URLs safely", async () => {
@@ -220,6 +221,15 @@ await check("creates a preview deployment from Nexora-built static files", async
   assert(body.files[0].file === "index.html" && body.files[0].encoding === "base64", "static file not encoded correctly");
   await rejects(() => createVercelStaticDeployment({ projectId: "bad", projectName: "site", files: [{ path: "index.html", content: new Uint8Array([1]) }] }), "invalid project id accepted");
   await rejects(() => createVercelStaticDeployment({ projectId: "prj_test123", projectName: "site", files: [{ path: "../secret", content: new Uint8Array([1]) }] }), "unsafe file path accepted");
+});
+await check("detaches a Vercel domain from its project safely", async () => {
+  calls.length = 0;
+  await removeVercelProjectDomain("prj_test123", "www.example.com");
+  const call = calls.find((item) => item.url.includes("/v9/projects/prj_test123/domains/www.example.com"));
+  assert(call?.init.method === "DELETE", "domain detach did not use DELETE");
+  let rejected = false;
+  try { await removeVercelProjectDomain("bad", "www.example.com"); } catch (error) { rejected = error instanceof VercelProviderError; }
+  assert(rejected, "invalid project ID accepted for domain detach");
 });
 await check("promotes staged deployments and rolls back to a previous production release", async () => {
   calls.length = 0;
