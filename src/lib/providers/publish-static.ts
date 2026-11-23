@@ -32,7 +32,9 @@ export async function submitProviderStaticFiles(
     projectId: site.providerProjectId,
     projectName: site.providerProjectName ?? site.subdomain,
     files: [...files.entries()].map(([path, file]) => ({ path, content: file.data })),
-    target: "production",
+    // Stage on the immutable preview URL; status sync promotes only after
+    // a successful smoke test.
+    target: "preview",
   });
   if (!remote.id || !remote.url) throw new Error("The hosting provider did not return a deployment ID and URL.");
   const candidate = remote.url.startsWith("https://") || remote.url.startsWith("http://") ? remote.url : `https://${remote.url}`;
@@ -51,7 +53,7 @@ export async function submitProviderStaticFiles(
       providerDeploymentId: remote.id,
       providerDeploymentUrl: deploymentUrl,
       providerStatus: remote.readyState.slice(0, 80),
-      providerTarget: remote.target ?? "production",
+      providerTarget: remote.target ?? "preview",
       lastProviderSyncAt: null,
       fileCount: files.size,
       totalSize,
