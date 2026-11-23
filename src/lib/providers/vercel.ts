@@ -316,6 +316,24 @@ export async function getVercelDeployment(deploymentIdOrUrl: string): Promise<Ve
   return request<VercelDeployment>(`/v13/deployments/${encodeURIComponent(deploymentIdOrUrl)}`);
 }
 
+/** Promote a health-checked staged deployment to the project production domains. */
+export async function promoteVercelDeployment(projectId: string, deploymentId: string): Promise<void> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId) || !/^dpl_[a-zA-Z0-9]+$/.test(deploymentId)) {
+    throw new VercelProviderError("Invalid project or deployment identifier for promotion.");
+  }
+  await request<unknown>("/v10/projects/" + encodeURIComponent(projectId) + "/promote/" + encodeURIComponent(deploymentId), { method: "POST" });
+}
+
+/** Restore production traffic to a previously successful production deployment. */
+export async function rollbackVercelDeployment(projectId: string, deploymentId: string, description?: string): Promise<void> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId) || !/^dpl_[a-zA-Z0-9]+$/.test(deploymentId)) {
+    throw new VercelProviderError("Invalid project or deployment identifier for rollback.");
+  }
+  const query = new URLSearchParams();
+  if (description?.trim()) query.set("description", description.trim().slice(0, 200));
+  const suffix = query.size ? "?" + query.toString() : "";
+  await request<unknown>("/v1/projects/" + encodeURIComponent(projectId) + "/rollback/" + encodeURIComponent(deploymentId) + suffix, { method: "POST" });
+}
 export async function addVercelProjectDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }> {
   if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
   const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
@@ -373,6 +391,8 @@ export const vercelHostingProvider: HostingProvider = {
   verifyConnection: verifyVercelConnection,
   createProject: createVercelStandaloneProject,
   getDeployment: getVercelDeployment,
+  promoteDeployment: promoteVercelDeployment,
+  rollbackDeployment: rollbackVercelDeployment,
   deployStaticFiles: createVercelDeploymentFromFiles,
   addDomain: addVercelProjectDomain,
   listDomains: listVercelProjectDomains,
