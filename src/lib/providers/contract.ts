@@ -18,6 +18,12 @@ export interface HostingStaticFile {
   content: Uint8Array;
 }
 
+export interface HostingDomain {
+  name: string;
+  verified?: boolean;
+  verification?: Array<{ type: string; domain: string; value: string; reason?: string }>;
+}
+
 /** Stable Nexora-facing contract shared by current and future hosting providers. */
 export interface HostingProvider {
   readonly id: string;
@@ -32,9 +38,9 @@ export interface HostingProvider {
     files: HostingStaticFile[];
     target?: "production" | "preview";
   }): Promise<HostingDeployment>;
-  addDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }>;
+  addDomain(projectId: string, domain: string): Promise<HostingDomain>;
   removeDomain(projectId: string, domain: string): Promise<void>;
-  listDomains(projectId: string): Promise<Array<{ name: string; verified?: boolean }>>;
+  listDomains(projectId: string): Promise<HostingDomain[]>;
 }
 
 /** Explicit opt-in prevents an unconfigured or unsupported provider being selected accidentally. */
