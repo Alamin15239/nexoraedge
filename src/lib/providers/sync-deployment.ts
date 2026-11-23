@@ -54,7 +54,11 @@ export async function probeProviderDeployment(value: string): Promise<{ healthy:
 export async function syncProviderDeployment(db: PrismaClient, deploymentId: string): Promise<void> {
   const row = await db.deployment.findUnique({
     where: { id: deploymentId },
-    select: { id: true, siteId: true, repoUrl: true, branch: true, fileCount: true, totalSize: true, hostingProvider: true, providerDeploymentId: true, status: true },
+    select: {
+      id: true, siteId: true, repoUrl: true, branch: true, fileCount: true, totalSize: true,
+      hostingProvider: true, providerDeploymentId: true, status: true,
+      site: { select: { providerProjectId: true } },
+    },
   });
   if (!row || !row.providerDeploymentId || row.hostingProvider === "nexora-static") return;
   if (!ACTIVE_STATUSES.includes(row.status as typeof ACTIVE_STATUSES[number])) return;
@@ -97,16 +101,96 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
   }
   if (mapped.status === "SUCCESS" && url) {
     const health = await probeProviderDeployment(url);
+    const isProduction = remote.target?.toLowerCase() === "production";
+    if (!health.healthy && isProduction) {
+      const previous = await db.deployment.findFirst({
+        where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
+        select: { providerDeploymentId: true },
+        orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+      });
+      let rolledBack = false;
+      let rollbackError: string | null = null;
+      if (previous?.providerDeploymentId && row.site.providerProjectId) {
+        try {
+          await getHostingProvider(row.hostingProvider).rollbackDeployment(
+            row.site.providerProjectId,
+            previous.providerDeploymentId,
+            "Nexora automatic rollback: new release failed its production health check"
+          );
+          rolledBack = true;
+        } catch {
+          rollbackError = "Automatic rollback request failed.";
+        }
+      }
+      const message = health.status
+        ? `Production deployment failed its health check (HTTP ${health.status}).`
+        : "Production deployment failed its health check because it could not be reached.";
+      await db.deployment.updateMany({
+        where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+        data: { providerStatus: remote.readyState.slice(0, 80), providerDeploymentUrl: url, providerTarget: remote.target ?? null, status: "FAILED", error: message, finishedAt: new Date() },
+      });
+      await db.site.update({
+        where: { id: row.siteId },
+        data: {
+          status: rolledBack ? "ACTIVE" : "FAILED",
+          lastError: rolledBack
+            ? `${message} Traffic was rolled back to the previous successful release.`
+            : rollbackError
+              ? `${message} ${rollbackError} Manual recovery may be required.`
+              : `${message} No previous successful release was available for rollback.`,
+        },
+      }).catch(() => undefined);
+      await db.deploymentLog.create({
+        data: { deploymentId, level: "error", message: rolledBack
+          ? `${message} Production traffic was rolled back to the previous successful deployment.`
+          : `${message} ${rollbackError ?? "No eligible previous deployment was available for rollback."}` },
+      }).catch(() => undefined);
+      return;
+    }
     if (!health.healthy) {
+      if (health.status === 401 || health.status === 403) {
+        await db.deployment.updateMany({
+          where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+          data: { providerStatus: remote.readyState.slice(0, 80), providerDeploymentUrl: url, providerTarget: remote.target ?? null, status: "FAILED", error: "The staged deployment is protected from automated health checks. Configure a Vercel automation bypass before enabling customer hosting.", finishedAt: new Date() },
+        });
+        await db.deploymentLog.create({
+          data: { deploymentId, level: "error", message: "Staged deployment returned HTTP 401/403. Nexora did not promote it; configure Vercel automation bypass before enabling customer hosting." },
+        }).catch(() => undefined);
+        return;
+      }
       await db.deployment.updateMany({
         where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
         data: { providerStatus: remote.readyState.slice(0, 80), providerDeploymentUrl: url, providerTarget: remote.target ?? null },
       });
       await db.deploymentLog.create({
         data: { deploymentId, level: "warn", message: health.status
-          ? `Provider reports READY, but smoke test returned HTTP ${health.status}; Nexora will retry before marking it successful.`
-          : "Provider reports READY, but the smoke test could not reach the site; Nexora will retry before marking it successful." },
+          ? `Staged deployment smoke test returned HTTP ${health.status}; Nexora will retry before promotion.`
+          : "Staged deployment smoke test could not reach the site; Nexora will retry before promotion." },
       }).catch(() => undefined);
+      return;
+    }
+    if (!isProduction) {
+      if (!row.site.providerProjectId) {
+        await db.deployment.updateMany({
+          where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+          data: { status: "FAILED", error: "The provider project is missing; the deployment was not promoted.", finishedAt: new Date() },
+        });
+        return;
+      }
+      try {
+        await getHostingProvider(row.hostingProvider).promoteDeployment(row.site.providerProjectId, row.providerDeploymentId!);
+        await db.deployment.updateMany({
+          where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+          data: { providerStatus: "PROMOTING", providerDeploymentUrl: url, providerTarget: remote.target ?? "preview" },
+        });
+        await db.deploymentLog.create({
+          data: { deploymentId, level: "info", message: "Staged deployment passed its smoke test. Production promotion requested; Nexora will verify production readiness before marking it successful." },
+        }).catch(() => undefined);
+      } catch {
+        await db.deploymentLog.create({
+          data: { deploymentId, level: "warn", message: "Staged deployment passed its smoke test, but promotion could not be confirmed. Nexora will retry without changing the active release." },
+        }).catch(() => undefined);
+      }
       return;
     }
   }
