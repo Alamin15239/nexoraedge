@@ -52,9 +52,15 @@ const checkout = qualitySteps.find((step: { name?: string }) => step.name === "C
 if (checkout?.with?.["persist-credentials"] !== false) {
   throw new Error("quality workflow must not persist GitHub credentials into the checkout");
 }
-const lockfileCommit = qualitySteps.find((step: { name?: string }) => step.name === "Commit refreshed lockfile on main");
-if (!lockfileCommit?.env?.GH_TOKEN || !String(lockfileCommit.run).includes("http.https://github.com/.extraheader")) {
-  throw new Error("lockfile write permission must be scoped to the commit step");
+if (qualityWorkflow.permissions?.contents !== "read") {
+  throw new Error("quality workflow must use read-only repository permissions");
+}
+if (qualitySteps.some((step: { name?: string }) => /lockfile/i.test(step.name ?? ""))) {
+  throw new Error("quality workflow must not mutate or auto-commit the dependency lockfile");
+}
+const install = qualitySteps.find((step: { name?: string }) => step.name === "Install locked dependencies");
+if (!String(install?.run ?? "").includes("npm ci")) {
+  throw new Error("quality workflow must install the committed lockfile with npm ci");
 }
 
 console.log("WORKFLOW YAML OK; ENVIRONMENT VALUES USE VERIFIED OIDC EXCHANGE");
