@@ -1,0 +1,192 @@
+import { getRuntimeEnv } from "@/lib/runtime-env";
+
+const API_BASE = "https://api.vercel.com";
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export class VercelProviderError extends Error {
+  constructor(message: string, readonly status?: number, readonly code?: string) {
+    super(message);
+    this.name = "VercelProviderError";
+  }
+}
+
+export interface VercelProviderConfig {
+  token: string;
+  teamId: string;
+}
+
+export interface VercelProjectInput {
+  name: string;
+  repo: string;
+  framework?: string | null;
+  rootDirectory?: string | null;
+  buildCommand?: string | null;
+  installCommand?: string | null;
+}
+
+export interface VercelProject {
+  id: string;
+  name: string;
+  accountId?: string;
+  link?: { type?: string; repo?: string; org?: string; repoId?: number };
+}
+
+export interface VercelDeployment {
+  id: string;
+  url: string;
+  readyState: string;
+  target?: string | null;
+  createdAt?: number;
+  meta?: Record<string, unknown>;
+}
+
+function readConfig(): VercelProviderConfig {
+  const token = getRuntimeEnv("VERCEL_TOKEN");
+  const teamId = getRuntimeEnv("VERCEL_TEAM_ID");
+  if (!token) throw new VercelProviderError("Vercel hosting is not configured: VERCEL_TOKEN is missing");
+  if (!teamId) throw new VercelProviderError("Vercel hosting is not configured: VERCEL_TEAM_ID is missing");
+  return { token, teamId };
+}
+
+function safeErrorMessage(payload: unknown, fallback: string): { message: string; code?: string } {
+  if (!payload || typeof payload !== "object") return { message: fallback };
+  const error = payload as { error?: { message?: unknown; code?: unknown }; message?: unknown };
+  const message = typeof error.error?.message === "string"
+    ? error.error.message
+    : typeof error.message === "string" ? error.message : fallback;
+  const code = typeof error.error?.code === "string" ? error.error.code : undefined;
+  return { message: message.slice(0, 300), code };
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const config = readConfig();
+  const url = new URL(path, API_BASE);
+  url.searchParams.set("teamId", config.teamId);
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${config.token}`);
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined) headers.set("Content-Type", "application/json");
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new VercelProviderError("Could not reach the Vercel API. Try again shortly.");
+  }
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = safeErrorMessage(payload, `Vercel API returned HTTP ${response.status}`);
+    if (response.status === 401 || response.status === 403) {
+      throw new VercelProviderError("Vercel rejected the configured token or team access. Check token permissions and team scope.", response.status, detail.code);
+    }
+    throw new VercelProviderError(detail.message, response.status, detail.code);
+  }
+  return payload as T;
+}
+
+/** Validates both the token and its access to Nexora's selected Vercel team. */
+export async function verifyVercelConnection(): Promise<{ connected: true; teamId: string; account: string }> {
+  const config = readConfig();
+  const [user, team] = await Promise.all([
+    request<{ user?: { username?: string; email?: string }; username?: string }>("/v2/user"),
+    request<{ name?: string; slug?: string; id?: string }>(`/v2/teams/${encodeURIComponent(config.teamId)}`),
+  ]);
+  const account = user.user?.username ?? user.username ?? user.user?.email ?? "authenticated account";
+  if (team.id && team.id !== config.teamId) {
+    throw new VercelProviderError("The configured Vercel team did not match the authenticated team.");
+  }
+  return { connected: true, teamId: config.teamId, account };
+}
+
+export async function listVercelProjects(search?: string): Promise<VercelProject[]> {
+  const query = new URLSearchParams({ limit: "100" });
+  if (search?.trim()) query.set("search", search.trim().slice(0, 100));
+  const result = await request<{ projects?: VercelProject[] }>(`/v9/projects?${query.toString()}`);
+  return Array.isArray(result.projects) ? result.projects : [];
+}
+
+/** Creates a project inside Nexora's Vercel team, linked to a GitHub repository. */
+export async function createVercelProject(input: VercelProjectInput): Promise<VercelProject> {
+  const name = input.name.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
+  const repo = input.repo.trim();
+  if (!/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(repo)) {
+    throw new VercelProviderError("GitHub repository must be supplied as owner/repository.");
+  }
+  if (name.length < 1) throw new VercelProviderError("A valid Vercel project name is required.");
+
+  const body: Record<string, unknown> = {
+    name,
+    gitRepository: { type: "github", repo },
+    skipGitConnectDuringLink: false,
+  };
+  if (input.framework) body.framework = input.framework;
+  if (input.rootDirectory) body.rootDirectory = input.rootDirectory;
+  if (input.buildCommand !== undefined) body.buildCommand = input.buildCommand;
+  if (input.installCommand !== undefined) body.installCommand = input.installCommand;
+
+  return request<VercelProject>("/v11/projects", { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function getVercelDeployment(deploymentIdOrUrl: string): Promise<VercelDeployment> {
+  if (!/^[a-zA-Z0-9_-]{8,}$/.test(deploymentIdOrUrl) && !/^https:\/\/[a-z0-9.-]+\.vercel\.app$/i.test(deploymentIdOrUrl)) {
+    throw new VercelProviderError("Invalid Vercel deployment identifier.");
+  }
+  return request<VercelDeployment>(`/v13/deployments/${encodeURIComponent(deploymentIdOrUrl)}`);
+}
+
+export async function addVercelProjectDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
+  const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)) {
+    throw new VercelProviderError("Enter a valid domain name.");
+  }
+  return request<{ name: string; verified?: boolean }>(`/v10/projects/${encodeURIComponent(projectId)}/domains`, {
+    method: "POST",
+    body: JSON.stringify({ name: hostname }),
+  });
+}
+
+export async function listVercelProjectDomains(projectId: string): Promise<Array<{ name: string; verified?: boolean }>> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
+  const result = await request<{ domains?: Array<{ name: string; verified?: boolean }> }>(
+    `/v9/projects/${encodeURIComponent(projectId)}/domains`
+  );
+  return Array.isArray(result.domains) ? result.domains : [];
+}
+
+export async function setVercelProjectEnv(input: {
+  projectId: string;
+  key: string;
+  value: string;
+  target: Array<"production" | "preview" | "development">;
+  type?: "encrypted" | "sensitive" | "plain";
+}): Promise<{ id: string; key: string }> {
+  if (!/^prj_[a-zA-Z0-9]+$/.test(input.projectId)) throw new VercelProviderError("Invalid Vercel project identifier.");
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(input.key) || input.key.startsWith("VERCEL_")) {
+    throw new VercelProviderError("Invalid or reserved environment variable name.");
+  }
+  if (!input.value || input.value.length > 64_000 || input.value.includes("\0")) {
+    throw new VercelProviderError("Environment variable value is empty or too large.");
+  }
+  if (!input.target.length || input.target.some((v) => !["production", "preview", "development"].includes(v))) {
+    throw new VercelProviderError("At least one valid deployment environment is required.");
+  }
+  const result = await request<{ created?: Array<{ id: string; key: string }> }>("/v10/projects/" + encodeURIComponent(input.projectId) + "/env", {
+    method: "POST",
+    body: JSON.stringify({
+      key: input.key,
+      value: input.value,
+      type: input.type ?? "encrypted",
+      target: input.target,
+    }),
+  });
+  const created = result.created?.[0];
+  if (!created) throw new VercelProviderError("Vercel did not confirm the environment variable creation.");
+  return { id: created.id, key: created.key };
+}
