@@ -1,17 +1,35 @@
-import type { VercelDeployment, VercelProject, VercelStaticFile } from "./vercel";
+/** Provider-neutral data shapes. No vendor SDK or API types cross this boundary. */
+export interface HostingProject {
+  id: string;
+  name: string;
+}
+
+export interface HostingDeployment {
+  id: string;
+  url: string;
+  readyState: string;
+  target?: string | null;
+  createdAt?: number;
+  meta?: Record<string, unknown>;
+}
+
+export interface HostingStaticFile {
+  path: string;
+  content: Uint8Array;
+}
 
 /** Stable Nexora-facing contract shared by current and future hosting providers. */
 export interface HostingProvider {
   readonly id: string;
   verifyConnection(): Promise<{ connected: true; account: string; teamId?: string }>;
-  createProject(input: { name: string; framework?: string | null; rootDirectory?: string | null }): Promise<VercelProject>;
-  getDeployment(deploymentIdOrUrl: string): Promise<VercelDeployment>;
+  createProject(input: { name: string; framework?: string | null; rootDirectory?: string | null }): Promise<HostingProject>;
+  getDeployment(deploymentIdOrUrl: string): Promise<HostingDeployment>;
   deployStaticFiles(input: {
     projectId: string;
     projectName: string;
-    files: VercelStaticFile[];
+    files: HostingStaticFile[];
     target?: "production" | "preview";
-  }): Promise<VercelDeployment>;
+  }): Promise<HostingDeployment>;
   addDomain(projectId: string, domain: string): Promise<{ name: string; verified?: boolean }>;
   listDomains(projectId: string): Promise<Array<{ name: string; verified?: boolean }>>;
 }
