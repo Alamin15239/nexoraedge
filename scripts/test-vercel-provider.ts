@@ -191,6 +191,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
     delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
     mockedRemoteTarget = "preview";
     mockedHealthStatus = 200;
+    mockedRollbackFailure = false;
   }
 });
 await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
