@@ -153,11 +153,15 @@ await check("promotes only after staging health checks and rolls back an unhealt
     mockedHealthStatus = 503;
     let rollbackSiteStatus = "";
     const failedStatus: { current?: Record<string, unknown> } = {};
+    let rollbackCandidateQuery: any;
     const failingDb = {
       deployment: {
         findUnique: async () => ({ ...row, id: "dep_2", providerDeploymentId: "dpl_test123" }),
         updateMany: async (args: any) => { failedStatus.current = args.data; return { count: 1 }; },
-        findFirst: async () => ({ providerDeploymentId: "dpl_test123" }),
+        findFirst: async (args: any) => {
+          rollbackCandidateQuery = args;
+          return { providerDeploymentId: "dpl_test123", providerTarget: "production" };
+        },
       },
       deploymentLog: { create: async () => ({}) },
       site: {
@@ -166,6 +170,8 @@ await check("promotes only after staging health checks and rolls back an unhealt
       },
     } as any;
     await syncProviderDeployment(failingDb, "dep_2");
+    assert(rollbackCandidateQuery?.where?.providerTarget === "production", "automatic rollback did not restrict candidates to production releases");
+    assert(rollbackCandidateQuery?.where?.status === "SUCCESS" && rollbackCandidateQuery?.where?.providerDeploymentId?.not === null, "automatic rollback candidate was not required to be successful and provider-backed");
     assert(calls.some((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123")), "unhealthy production release did not request rollback");
     assert(failedStatus.current?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
   } finally {
