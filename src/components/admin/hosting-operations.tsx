@@ -70,7 +70,7 @@ export function HostingOperations() {
         setDomainResults((old) => ({ ...old, [site.id]: { title: "Provider domain attachment", data: result } }));
         toast.success("Domain attached. Review DNS instructions before making any DNS changes.");
         await refresh();
-      } else {
+      } else if (operation === "verify-domain") {
         const domain = (domains[site.id] ?? "").trim();
         if (!domain) throw new Error("Enter a custom domain first.");
         const result = await post("/api/admin/hosting/domains/verify", { siteId: site.id, domain });
