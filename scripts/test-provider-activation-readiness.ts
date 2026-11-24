@@ -45,10 +45,10 @@ const cases = [
     domain: providerDomainReadiness({ attached: false, providerVerified: false, dnsMisconfigured: true }),
     expectedReady: false,
     expectedReasons: [
+      "The provider preview has not passed its HTTPS smoke test.",
       "Domain is not attached to the provider project.",
       "Provider ownership or domain verification is still pending.",
       "Provider reports that DNS is not configured correctly.",
-      "The provider preview has not passed its HTTPS smoke test.",
     ],
   },
 ] as const;
