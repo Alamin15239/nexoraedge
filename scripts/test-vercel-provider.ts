@@ -39,6 +39,7 @@ const calls: Array<{ url: string; init: RequestInit }> = [];
 let mode: "ok" | "unauthorized" = "ok";
 let mockedRemoteTarget = "preview";
 let mockedHealthStatus = 200;
+let mockedRollbackFailure = false;
 process.env.VERCEL_TOKEN = "test-token-never-real";
 process.env.VERCEL_TEAM_ID = "team_test123";
 delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
@@ -54,7 +55,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
   if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
   if (url.includes("/v10/projects/") && url.includes("/promote/")) return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
-  if (url.includes("/v1/projects/") && url.includes("/rollback/")) return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
+  if (url.includes("/v1/projects/") && url.includes("/rollback/")) {
+    if (mockedRollbackFailure) return new Response(JSON.stringify({ error: { message: "rollback unavailable" } }), { status: 503 });
+    return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
+  }
   if (url.includes("/v9/projects/prj_test123/domains/www.example.com/verify")) return Response.json({ verified: true });
   if (url.includes("/v9/projects/prj_test123/domains/www.example.com")) return Response.json({ name: "www.example.com", verified: false, verification: [{ type: "TXT", domain: "_vercel.www.example.com", value: "verify-123" }] });
   if (url.includes("/v13/deployments/dpl_test123")) return Response.json({ id: "dpl_test123", url: "demo.vercel.app", readyState: "READY", target: mockedRemoteTarget });
@@ -152,6 +156,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
     assert(siteStatus === "ACTIVE", "healthy production site was not activated");
     mockedHealthStatus = 503;
     let rollbackSiteStatus = "";
+    let rollbackLastError = "";
     const failedStatus: { current?: Record<string, unknown> } = {};
     let rollbackCandidateQuery: any;
     const failingDb = {
@@ -166,7 +171,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
       deploymentLog: { create: async () => ({}) },
       site: {
         findUnique: async () => ({ status: "ACTIVE" }),
-        update: async (args: any) => { rollbackSiteStatus = args.data.status; return {}; },
+        update: async (args: any) => { rollbackSiteStatus = args.data.status; rollbackLastError = args.data.lastError; return {}; },
       },
     } as any;
     await syncProviderDeployment(failingDb, "dep_2");
@@ -174,6 +179,14 @@ await check("promotes only after staging health checks and rolls back an unhealt
     assert(rollbackCandidateQuery?.where?.status === "SUCCESS" && rollbackCandidateQuery?.where?.providerDeploymentId?.not === null, "automatic rollback candidate was not required to be successful and provider-backed");
     assert(calls.some((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123")), "unhealthy production release did not request rollback");
     assert(failedStatus.current?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
+    mockedRollbackFailure = true;
+    rollbackSiteStatus = "";
+    rollbackLastError = "";
+    calls.length = 0;
+    await syncProviderDeployment(failingDb, "dep_2");
+    assert(rollbackSiteStatus === "FAILED" && rollbackLastError.includes("Manual recovery may be required"), "failed rollback did not mark the site for manual recovery");
+    assert(!calls.some((call) => call.url.includes("/rollback/") && call.init.method !== "POST"), "failed rollback used an unexpected request method");
+    mockedRollbackFailure = false;
   } finally {
     delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
     mockedRemoteTarget = "preview";
