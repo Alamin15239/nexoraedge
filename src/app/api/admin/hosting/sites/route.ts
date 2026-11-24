@@ -22,8 +22,8 @@ export async function GET() {
       deployments: {
         where: { hostingProvider: "vercel" },
         orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { id: true, status: true, providerStatus: true, providerDeploymentUrl: true, createdAt: true },
+        take: 20,
+        select: { id: true, status: true, providerStatus: true, providerDeploymentUrl: true, providerDeploymentId: true, providerTarget: true, hostingProvider: true, createdAt: true },
       },
     },
   });
