@@ -63,4 +63,34 @@ for (const testCase of cases) {
   }
 }
 
-console.log(`Provider activation readiness tests passed (${cases.length} cases).`);
+
+let combinationsChecked = 0;
+for (const previewHealthy of [false, true]) {
+  for (const attached of [false, true]) {
+    for (const providerVerified of [false, true]) {
+      for (const dnsMisconfigured of [false, true]) {
+        const domain = providerDomainReadiness({ attached, providerVerified, dnsMisconfigured });
+        const actual = providerActivationReadiness(previewHealthy, domain);
+        const expected = previewHealthy && attached && providerVerified && !dnsMisconfigured;
+        if (actual.readyToActivate !== expected) {
+          throw new Error(
+            `truth table mismatch for preview=${previewHealthy}, attached=${attached}, verified=${providerVerified}, dnsMisconfigured=${dnsMisconfigured}`
+          );
+        }
+        const expectedReasonCount =
+          (previewHealthy ? 0 : 1) +
+          (attached ? 0 : 1) +
+          (providerVerified ? 0 : 1) +
+          (dnsMisconfigured ? 1 : 0);
+        if (actual.reasons.length !== expectedReasonCount) {
+          throw new Error(
+            `missing or duplicate blockers for preview=${previewHealthy}, attached=${attached}, verified=${providerVerified}, dnsMisconfigured=${dnsMisconfigured}`
+          );
+        }
+        combinationsChecked += 1;
+      }
+    }
+  }
+}
+
+console.log(`Provider activation readiness tests passed (${cases.length} named cases + ${combinationsChecked} truth-table combinations).`);
