@@ -17,7 +17,8 @@ type Site = {
   deployments: Array<{ id: string; status: string; providerStatus: string | null; providerDeploymentUrl: string | null; createdAt: string }>;
 };
 type Inventory = { sites: Site[]; provisioningEnabled: boolean; customerHostingEnabled: boolean };
-type PreviewResult = { previewUrl: string; providerStatus: string; previewHealthy: boolean; readyToActivate: boolean; reasons: string[]; trafficChanged: false; instructions: string };
+type PreviewResult = { deploymentId: string; previewUrl: string; providerStatus: string; previewHealthy: boolean; readyToActivate: boolean; reasons: string[]; trafficChanged: false; instructions: string };
+type ActivationResult = { readyToActivate: boolean; reasons: string[]; requiresSeparateExplicitApproval: true; trafficChanged: false; dnsChanged: false };
 
 export function HostingOperations() {
   const [inventory, setInventory] = useState<Inventory | null>(null);
@@ -26,6 +27,7 @@ export function HostingOperations() {
   const [previews, setPreviews] = useState<Record<string, PreviewResult>>({});
   const [domains, setDomains] = useState<Record<string, string>>({});
   const [domainResults, setDomainResults] = useState<Record<string, { title: string; data: unknown }>>({});
+  const [activationResults, setActivationResults] = useState<Record<string, ActivationResult>>({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -48,7 +50,7 @@ export function HostingOperations() {
     return data;
   }
 
-  async function run(site: Site, operation: "provision" | "preview" | "domain" | "verify-domain") {
+  async function run(site: Site, operation: "provision" | "preview" | "domain" | "verify-domain" | "activation-readiness") {
     const key = site.id + ":" + operation;
     setBusy(key);
     try {
@@ -75,6 +77,16 @@ export function HostingOperations() {
         setDomainResults((old) => ({ ...old, [site.id]: { title: "Domain readiness check", data: result } }));
         toast.success(result.readyToActivate ? "Domain checks passed. Activation still requires separate approval." : "Domain readiness check completed; review the blockers.");
         await refresh();
+      } else {
+        const preview = previews[site.id];
+        const domain = (domains[site.id] ?? "").trim();
+        if (!preview?.deploymentId) throw new Error("Create and health-check a preview first.");
+        if (!domain) throw new Error("Enter the verified custom domain first.");
+        const result = await post("/api/admin/hosting/activation-readiness", {
+          siteId: site.id, deploymentId: preview.deploymentId, domain,
+        }) as ActivationResult;
+        setActivationResults((old) => ({ ...old, [site.id]: result }));
+        toast.success(result.readyToActivate ? "Final checks passed. Separate explicit approval is still required." : "Activation remains blocked; review the final-check blockers.");
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Hosting operation failed");
@@ -137,6 +149,12 @@ export function HostingOperations() {
                 <p className="text-xs font-medium">Activation readiness: {preview.readyToActivate ? "Ready for separate approval" : "Blocked"}</p>
                 {preview.reasons.map((reason, index) => <p key={index} className="text-xs text-muted-foreground">• {reason}</p>)}
                 <p className="text-[11px] text-muted-foreground">No production promotion, DNS update, or customer traffic change was performed.</p>
+                {domains[site.id]?.trim() && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void run(site, "activation-readiness")}>Recheck activation readiness</Button>}
+                {activationResults[site.id] && <div className="rounded-md border border-white/10 p-3 space-y-1">
+                  <p className="text-xs font-medium">Final activation gate: {activationResults[site.id].readyToActivate ? "Passed — explicit approval still required" : "Blocked"}</p>
+                  {activationResults[site.id].reasons.map((reason, index) => <p key={index} className="text-xs text-muted-foreground">• {reason}</p>)}
+                  <p className="text-[11px] text-muted-foreground">Read-only check. No DNS, provider assignment, production deployment, or customer traffic was changed.</p>
+                </div>}
               </div>}
             </div>
           );
