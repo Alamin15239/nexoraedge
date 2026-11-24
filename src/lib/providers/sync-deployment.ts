@@ -120,8 +120,15 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
     if (!health.healthy && isProduction) {
       const [previous, siteState] = await Promise.all([
         db.deployment.findFirst({
-          where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
-          select: { providerDeploymentId: true },
+          where: {
+            siteId: row.siteId,
+            id: { not: deploymentId },
+            hostingProvider: row.hostingProvider,
+            status: "SUCCESS",
+            providerTarget: "production",
+            providerDeploymentId: { not: null },
+          },
+          select: { providerDeploymentId: true, providerTarget: true },
           orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
         }),
         db.site.findUnique({ where: { id: row.siteId }, select: { status: true } }),
