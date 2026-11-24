@@ -14,11 +14,11 @@ type Site = {
   fileCount: number; totalSize: number; updatedAt: string;
   user: { email: string; name: string };
   domains: Array<{ domain: string; status: string }>;
-  deployments: Array<{ id: string; status: string; providerStatus: string | null; providerDeploymentUrl: string | null; createdAt: string }>;
+  deployments: Array<{ id: string; status: string; providerStatus: string | null; providerDeploymentUrl: string | null; providerDeploymentId: string | null; providerTarget: string | null; hostingProvider: string; createdAt: string }>;
 };
 type Inventory = { sites: Site[]; provisioningEnabled: boolean; customerHostingEnabled: boolean };
 type PreviewResult = { deploymentId: string; previewUrl: string; providerStatus: string; previewHealthy: boolean; readyToActivate: boolean; reasons: string[]; trafficChanged: false; instructions: string };
-type ActivationResult = { readyToActivate: boolean; reasons: string[]; requiresSeparateExplicitApproval: true; trafficChanged: false; dnsChanged: false };
+type ActivationResult = { readyToActivate: boolean; reasons: string[]; requiresSeparateExplicitApproval: true; trafficChanged: false; dnsChanged: false };\ntype RollbackResult = { status: string; rollbackCompleted: false; trafficChangeConfirmed: false; message: string };
 
 export function HostingOperations() {
   const [inventory, setInventory] = useState<Inventory | null>(null);
@@ -27,7 +27,7 @@ export function HostingOperations() {
   const [previews, setPreviews] = useState<Record<string, PreviewResult>>({});
   const [domains, setDomains] = useState<Record<string, string>>({});
   const [domainResults, setDomainResults] = useState<Record<string, { title: string; data: unknown }>>({});
-  const [activationResults, setActivationResults] = useState<Record<string, ActivationResult>>({});
+  const [activationResults, setActivationResults] = useState<Record<string, ActivationResult>>({});\n  const [rollbackTargets, setRollbackTargets] = useState<Record<string, string>>({});\n  const [rollbackResults, setRollbackResults] = useState<Record<string, RollbackResult>>({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -43,7 +43,7 @@ export function HostingOperations() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  async function post(path: string, body: Record<string, string>) {
+  async function post(path: string, body: Record<string, string | boolean>) {
     const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Hosting operation failed");
@@ -145,7 +145,7 @@ export function HostingOperations() {
                   <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "verify-domain")}>Check readiness</Button>
                 </div>}
               </div>
-              {domainResults[site.id] && <div className="rounded-lg bg-white/[0.03] p-3 space-y-2">
+              {site.hostingProvider === "vercel" && site.providerProjectId && site.status !== "SUSPENDED" && site.deployments.some((item) => item.hostingProvider === "vercel" && item.status === "SUCCESS" && item.providerTarget === "production" && item.providerDeploymentId && item.id !== site.deployments.find((candidate) => candidate.hostingProvider === "vercel" && candidate.status === "SUCCESS" && candidate.providerTarget === "production" && candidate.providerDeploymentId)?.id) && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/20 p-3">\n                <span className="text-xs font-medium">Manual production recovery</span>\n                <select className="h-9 min-w-[220px] rounded-md border border-white/10 bg-[#101624] px-2 text-xs" value={rollbackTargets[site.id] ?? ""} onChange={(event) => setRollbackTargets((old) => ({ ...old, [site.id]: event.target.value }))}>\n                  <option value="">Select previous production release</option>\n                  {site.deployments.filter((item) => item.hostingProvider === "vercel" && item.status === "SUCCESS" && item.providerTarget === "production" && item.providerDeploymentId && item.id !== site.deployments.find((candidate) => candidate.hostingProvider === "vercel" && candidate.status === "SUCCESS" && candidate.providerTarget === "production" && candidate.providerDeploymentId)?.id).map((item) => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} · {item.providerDeploymentId}</option>)}\n                </select>\n                <Button size="sm" variant="destructive" disabled={!inventory.customerHostingEnabled || !rollbackTargets[site.id] || busy !== null} onClick={() => void requestRollback(site)}>Request rollback</Button>\n                <p className="w-full text-[11px] text-muted-foreground">Requires customer hosting to be enabled. The request can affect live traffic; completion and health must be checked separately.</p>\n                {rollbackResults[site.id] && <p className="w-full text-xs text-amber-300">{rollbackResults[site.id].status}: {rollbackResults[site.id].message}</p>}\n              </div>}\n              {domainResults[site.id] && <div className="rounded-lg bg-white/[0.03] p-3 space-y-2">
                 <p className="text-sm font-medium">{domainResults[site.id].title}</p>
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted-foreground">{JSON.stringify(domainResults[site.id].data, null, 2)}</pre>
                 <p className="text-[11px] text-muted-foreground">Readiness checks are informational only. No DNS records, hosting provider, or customer traffic were changed.</p>
