@@ -54,7 +54,14 @@ async function preserveSiteAfterProviderFailure(db: PrismaClient, siteId: string
   const [site, previousSuccess] = await Promise.all([
     db.site.findUnique({ where: { id: siteId }, select: { status: true } }),
     db.deployment.findFirst({
-      where: { siteId, id: { not: deploymentId }, hostingProvider, status: "SUCCESS", providerDeploymentId: { not: null } },
+      where: {
+        siteId,
+        id: { not: deploymentId },
+        hostingProvider,
+        status: "SUCCESS",
+        providerTarget: "production",
+        providerDeploymentId: { not: null },
+      },
       select: { id: true },
       orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
     }),
@@ -243,7 +250,13 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
       const [site, previousSuccess] = await Promise.all([
         db.site.findUnique({ where: { id: row.siteId }, select: { status: true } }),
         db.deployment.findFirst({
-          where: { siteId: row.siteId, id: { not: deploymentId }, hostingProvider: row.hostingProvider, status: "SUCCESS" },
+          where: {
+            siteId: row.siteId,
+            id: { not: deploymentId },
+            hostingProvider: row.hostingProvider,
+            status: "SUCCESS",
+            providerTarget: "production",
+          },
           select: { id: true },
           orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
         }),
