@@ -50,6 +50,9 @@ jobs:
       - name: Test Vercel provider adapter
         run: bun run test:vercel-provider
 
+      - name: Test admin manual rollback safeguards
+        run: bun run test:manual-rollback
+
       - name: Test Vercel domain DNS inspection
         run: bun run test:vercel-domains
 
