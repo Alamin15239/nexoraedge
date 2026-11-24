@@ -99,6 +99,23 @@ export function HostingOperations() {
     } finally { setBusy(null); }
   }
 
+
+  async function requestRollback(site: Site) {
+    const deploymentId = rollbackTargets[site.id];
+    const target = site.deployments.find((item) => item.id === deploymentId);
+    if (!target) { toast.error("Choose an eligible previous production release."); return; }
+    const confirmed = window.confirm(`Roll back ${site.name} to the selected production release? This changes live production routing if the provider accepts the request.`);
+    if (!confirmed) return;
+    setBusy(site.id + ":rollback");
+    try {
+      const result = await post("/api/admin/hosting/rollback", { siteId: site.id, deploymentId, confirm: true }) as RollbackResult;
+      setRollbackResults((old) => ({ ...old, [site.id]: result }));
+      toast.success("Rollback request accepted. Verify production health before declaring recovery complete.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Rollback request failed");
+    } finally { setBusy(null); }
+  }
+
   return (
     <Card className="border-white/10 bg-[#101624]">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
