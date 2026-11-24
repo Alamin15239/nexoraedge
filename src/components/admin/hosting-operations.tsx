@@ -61,6 +61,7 @@ export function HostingOperations() {
       } else if (operation === "preview") {
         const result = await post("/api/admin/hosting/preview", { siteId: site.id }) as PreviewResult;
         setPreviews((old) => ({ ...old, [site.id]: result }));
+        setActivationResults((old) => { const next = { ...old }; delete next[site.id]; return next; });
         toast.success(result.previewHealthy ? "Preview health check passed." : "Preview created; health check is not ready yet.");
         await refresh();
       } else if (operation === "domain") {
@@ -68,6 +69,7 @@ export function HostingOperations() {
         if (!domain) throw new Error("Enter a custom domain first.");
         const result = await post("/api/admin/hosting/domains", { siteId: site.id, domain });
         setDomainResults((old) => ({ ...old, [site.id]: { title: "Provider domain attachment", data: result } }));
+        setActivationResults((old) => { const next = { ...old }; delete next[site.id]; return next; });
         toast.success("Domain attached. Review DNS instructions before making any DNS changes.");
         await refresh();
       } else if (operation === "verify-domain") {
@@ -75,6 +77,7 @@ export function HostingOperations() {
         if (!domain) throw new Error("Enter a custom domain first.");
         const result = await post("/api/admin/hosting/domains/verify", { siteId: site.id, domain });
         setDomainResults((old) => ({ ...old, [site.id]: { title: "Domain readiness check", data: result } }));
+        setActivationResults((old) => { const next = { ...old }; delete next[site.id]; return next; });
         toast.success(result.readyToActivate ? "Domain checks passed. Activation still requires separate approval." : "Domain readiness check completed; review the blockers.");
         await refresh();
       } else {
@@ -133,7 +136,11 @@ export function HostingOperations() {
                 {!site.providerProjectId && <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "provision")}> <Server className="h-3.5 w-3.5 mr-1.5" /> Provision project</Button>}
                 {site.providerProjectId && site.hostingProvider === "nexora-static" && <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "preview")}><Rocket className="h-3.5 w-3.5 mr-1.5" /> Create / check preview</Button>}
                 {site.providerProjectId && <div className="flex gap-2 min-w-[260px]">
-                  <Input className="h-9 text-xs" placeholder="customer-domain.com" value={domains[site.id] ?? ""} onChange={(e) => setDomains((old) => ({ ...old, [site.id]: e.target.value }))} />
+                  <Input className="h-9 text-xs" placeholder="customer-domain.com" value={domains[site.id] ?? ""} onChange={(e) => {
+                    const value = e.target.value;
+                    setDomains((old) => ({ ...old, [site.id]: value }));
+                    setActivationResults((old) => { const next = { ...old }; delete next[site.id]; return next; });
+                  }} />
                   <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "domain")}>Attach domain</Button>
                   <Button size="sm" variant="outline" disabled={!inventory.provisioningEnabled || busy !== null} onClick={() => void run(site, "verify-domain")}>Check readiness</Button>
                 </div>}
