@@ -61,22 +61,30 @@ export async function POST(req: NextRequest) {
   });
   if (eligibilityError) return NextResponse.json({ error: eligibilityError }, { status: 409 });
 
+  let auditLog;
   try {
     const remote = await provider.getDeployment(target.providerDeploymentId!);
     if (remote.projectId !== site.providerProjectId || remote.target !== "production" || remote.readyState !== "READY") {
       return NextResponse.json({ error: "Provider deployment ownership or production readiness could not be verified." }, { status: 409 });
     }
+    // Persist intent before touching production. If audit storage is unavailable,
+    // fail closed and do not send the provider rollback request.
+    auditLog = await db.deploymentLog.create({
+      data: {
+        deploymentId: target.id,
+        level: "warn",
+        message: `Administrator ${user.id} initiated a production rollback request for site ${site.id}; provider outcome pending.`,
+      },
+      select: { id: true },
+    });
     await provider.rollbackDeployment(
       site.providerProjectId!,
       target.providerDeploymentId!,
       "Nexora administrator-approved rollback"
     );
-    await db.deploymentLog.create({
-      data: {
-        deploymentId: target.id,
-        level: "warn",
-        message: `Administrator ${user.id} requested a production rollback for site ${site.id}. Provider accepted the request; completion and health are not yet confirmed.`,
-      },
+    await db.deploymentLog.update({
+      where: { id: auditLog.id },
+      data: { message: `Administrator ${user.id} requested a production rollback for site ${site.id}. Provider accepted the request; completion and health are not yet confirmed.` },
     });
     return NextResponse.json({
       status: "ROLLBACK_REQUESTED",
@@ -88,13 +96,12 @@ export async function POST(req: NextRequest) {
       message: "Vercel accepted the rollback request. Verify deployment status and production health before treating recovery as complete.",
     }, { status: 202 });
   } catch {
-    await db.deploymentLog.create({
-      data: {
-        deploymentId: target.id,
-        level: "error",
-        message: `Administrator ${user.id} rollback request failed for site ${site.id}. Manual recovery may be required.`,
-      },
-    }).catch(() => undefined);
-    return NextResponse.json({ error: "The provider could not accept the rollback request. The site's recovery status has not been changed." }, { status: 502 });
+    if (auditLog) {
+      await db.deploymentLog.update({
+        where: { id: auditLog.id },
+        data: { level: "error", message: `Administrator ${user.id} rollback request outcome is uncertain for site ${site.id}; provider acceptance could not be confirmed. Check Vercel before retrying.` },
+      }).catch(() => undefined);
+    }
+    return NextResponse.json({ error: "The rollback request could not be confirmed. Check the provider before retrying; do not assume production traffic was restored." }, { status: 502 });
   }
 }
