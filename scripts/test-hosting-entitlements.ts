@@ -6,6 +6,7 @@ import {
 } from "../src/lib/hosting-entitlements";
 import { SITE_LIMITS } from "../src/lib/sites";
 import { HOSTING_PLANS } from "../src/lib/products";
+import { readFileSync } from "node:fs";
 
 const expected = { free: 1, starter: 1, business: 25, pro: 100 } as const;
 if (JSON.stringify(HOSTING_PLAN_SITE_LIMITS) !== JSON.stringify(expected)) {
@@ -48,3 +49,30 @@ for (const plan of HOSTING_PLANS) {
   }
 }
 console.log("Hosting catalog capability-claim tests passed.");
+
+const landingFiles = [
+  "src/components/landing/hero.tsx",
+  "src/components/landing/features.tsx",
+  "src/components/landing/pricing.tsx",
+  "src/components/landing/faq.tsx",
+].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+const landingCopy = landingFiles.join("\\n").toLowerCase();
+for (const unsupported of [
+  "nvme-powered hosting",
+  "global cdn",
+  "unmetered traffic",
+  "daily backups",
+  "24/7 expert support",
+  "30-day money-back guarantee",
+  "1 gb of nvme storage",
+  "free dns management",
+  "zero downtime",
+]) {
+  if (landingCopy.includes(unsupported)) {
+    throw new Error(`Unsupported public marketing claim remains: ${unsupported}`);
+  }
+}
+if (!landingFiles[0].includes("development preview") || !landingFiles[2].includes("disabled={plan.id !== \"free\"}")) {
+  throw new Error("Landing page must clearly identify preview status and disable paid plan orders.");
+}
+console.log("Public preview messaging tests passed.");
