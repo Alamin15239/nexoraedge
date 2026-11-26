@@ -9,32 +9,28 @@ import {
 
 const FAQS = [
   {
-    q: "Can I move my existing website to NexoraEdge?",
-    a: "Yes. Our migration team moves your files, databases and email free of charge — most migrations finish within 24 hours with zero downtime.",
+    q: "What can I use NexoraEdge for today?",
+    a: "The current preview supports GitHub-connected deployments of supported static website output. It is not yet a general-purpose web host for server-side applications.",
   },
   {
-    q: "Is there really a free plan?",
-    a: "Yes. The Free plan hosts 1 website with 1 GB of NVMe storage, 10 GB monthly traffic, a free SSL certificate and an email mailbox — forever, with no credit card required. It is the easiest way to try the platform before upgrading to Starter, Business or Pro.",
+    q: "What are the current static hosting limits?",
+    a: "Each website can publish up to 6 MB total, with a maximum of 400 files and 100 KB per file. These are preview limits and are shown in the account dashboard.",
   },
   {
-    q: "What happens after the promotional period ends?",
-    a: "Your plan renews at the standard rate shown at checkout — no surprise pricing. You can upgrade, downgrade or cancel any time from your dashboard.",
+    q: "Can I buy a paid hosting plan?",
+    a: "No. Paid checkout is disabled while a payment provider and server-verified payment callbacks are being implemented. Prices shown for paid plans are indicative only.",
   },
   {
-    q: "Do I need to buy hosting to register a domain?",
-    a: "No. Domains can be registered on their own with free DNS management and WHOIS privacy, and you can point them anywhere you like.",
+    q: "Can I register a domain through NexoraEdge?",
+    a: "Not yet. Domain search and registration are not connected to a live registrar, so availability and prices must not be treated as real registration offers.",
   },
   {
-    q: "Is SSL really free?",
-    a: "Yes — automatic Let's Encrypt SSL certificates are included on all plans for every domain you host, renewed in the background forever.",
+    q: "Are managed databases, email and backups included?",
+    a: "No. Managed database provisioning, email hosting, automated backups and bandwidth metering are not currently available.",
   },
   {
-    q: "What is the money-back policy?",
-    a: "Hosting plans carry a 30-day money-back guarantee, no questions asked. Domain registrations are refundable within 5 days of purchase.",
-  },
-  {
-    q: "How is NexoraEdge different from bigger hosts?",
-    a: "We run on modern NVMe-only hardware with LiteSpeed, and we deliberately keep the dashboard fast and simple. You get enterprise infrastructure without enterprise complexity.",
+    q: "Can I deploy Next.js, Laravel or WordPress?",
+    a: "Only static output can be published. Server-side features, application runtimes and managed databases are not supported in the current preview.",
   },
 ];
 
