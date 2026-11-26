@@ -1,11 +1,12 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { SiteError } from "@/lib/sites";
+import { SiteError, SITE_LIMITS } from "@/lib/sites";
 
+/** Storage ceilings match the currently enforced static publisher limits. */
 export const HOSTING_PLAN_LIMITS = {
-  free: { sites: 1, storageBytes: 1 * 1024 ** 3 },
-  starter: { sites: 1, storageBytes: 10 * 1024 ** 3 },
-  business: { sites: 25, storageBytes: 25 * 1024 ** 3 },
-  pro: { sites: 100, storageBytes: 50 * 1024 ** 3 },
+  free: { sites: 1, storageBytes: 1 * SITE_LIMITS.maxTotalBytes },
+  starter: { sites: 1, storageBytes: 1 * SITE_LIMITS.maxTotalBytes },
+  business: { sites: 25, storageBytes: 25 * SITE_LIMITS.maxTotalBytes },
+  pro: { sites: 100, storageBytes: 100 * SITE_LIMITS.maxTotalBytes },
 } as const;
 
 export const HOSTING_PLAN_SITE_LIMITS = {
