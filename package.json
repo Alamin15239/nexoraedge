@@ -27,7 +27,8 @@
     "test:provider-activation-readiness": "bun scripts/test-provider-activation-readiness.ts",
     "test:manual-rollback": "bun scripts/test-manual-rollback.ts",
     "test:rollback-verification": "bun scripts/test-rollback-verification-route.ts",
-    "test:remote-build-lifecycle": "bun scripts/test-remote-build-lifecycle.ts"
+    "test:remote-build-lifecycle": "bun scripts/test-remote-build-lifecycle.ts",
+    "test:hosting-entitlements": "bun scripts/test-hosting-entitlements.ts"
   },
   "engines": {
     "node": "22.x"
