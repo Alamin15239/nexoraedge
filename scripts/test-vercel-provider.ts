@@ -50,6 +50,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   calls.push({ url, init: init ?? {} });
   if (mode === "unauthorized") return new Response(JSON.stringify({ error: { code: "not_authorized", message: "no" } }), { status: 401 });
   if (url.includes("/v2/user")) return Response.json({ user: { username: "nexora-test" } });
+  if (url.includes("/v2/deployments/dpl_test123/aliases")) return Response.json({ aliases: [{ alias: "www.example.com" }] });
   if (url.includes("/v2/teams/")) return Response.json({ id: "team_test123", name: "Nexora" });
   if (url.includes("/v9/projects?")) return Response.json({ projects: [{ id: "prj_test123", name: "demo" }] });
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
@@ -265,7 +266,7 @@ await check("retrieves and triggers Vercel ownership verification challenges", a
 await check("lists aliases currently assigned to a deployment", async () => {
   calls.length = 0;
   const aliases = await vercelHostingProvider.listDeploymentAliases("dpl_test123");
-  assert(Array.isArray(aliases) && aliases.some((item) => item.alias === "customer.example.com"), "deployment alias was not returned");
+  assert(Array.isArray(aliases) && aliases.some((item) => item.alias === "www.example.com"), "deployment alias was not returned");
   const call = calls.find((item) => item.url.includes("/v2/deployments/dpl_test123/aliases"));
   assert(call?.init.method === undefined || call?.init.method === "GET", "alias lookup was not read-only");
   await rejects(() => vercelHostingProvider.listDeploymentAliases("bad"), "invalid deployment ID accepted for alias lookup");
