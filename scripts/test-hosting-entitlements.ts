@@ -35,3 +35,17 @@ let invalidUsageRejected = false;
 try { assertStorageQuota(-1, 0, 100); } catch { invalidUsageRejected = true; }
 if (!invalidUsageRejected) throw new Error("Invalid storage usage must fail closed.");
 console.log("Storage quota boundary tests passed.");
+
+import { HOSTING_PLANS } from "../src/lib/products";
+
+for (const plan of HOSTING_PLANS) {
+  if (plan.specs.storage !== "6 MB per site" || plan.specs.bandwidth !== "Not metered" || plan.specs.databases !== "Not available") {
+    throw new Error(`Plan catalog overstates an unavailable resource for ${plan.id}`);
+  }
+  const forbiddenClaims = ["NVMe", "Unmetered traffic", "monthly traffic", "email mailbox", "dedicated IP", "daily backups", "weekly backups", "Redis", "WAF"];
+  const catalogText = [...plan.features, plan.tagline, ...Object.values(plan.specs)].join(" ").toLowerCase();
+  for (const claim of forbiddenClaims) {
+    if (catalogText.includes(claim.toLowerCase())) throw new Error(`Unsupported hosting claim "${claim}" remains in ${plan.id}`);
+  }
+}
+console.log("Hosting catalog capability-claim tests passed.");
