@@ -77,7 +77,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
     where: { id: deploymentId },
     select: {
       id: true, siteId: true, repoUrl: true, branch: true, fileCount: true, totalSize: true,
-      hostingProvider: true, providerDeploymentId: true, status: true,
+      hostingProvider: true, providerDeploymentId: true, providerStatus: true, status: true,
       site: { select: { providerProjectId: true } },
     },
   });
@@ -213,19 +213,24 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         await preserveSiteAfterProviderFailure(db, row.siteId, deploymentId, row.hostingProvider, "The provider project is missing; the deployment was not promoted.");
         return;
       }
-      try {
-        await getHostingProvider(row.hostingProvider).promoteDeployment(row.site.providerProjectId, row.providerDeploymentId!);
-        await db.deployment.updateMany({
-          where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
-          data: { providerStatus: "PROMOTING", providerDeploymentUrl: url, providerTarget: remote.target ?? "preview" },
-        });
-        await db.deploymentLog.create({
-          data: { deploymentId, level: "info", message: "Staged deployment passed its smoke test. Production promotion requested; Nexora will verify production readiness before marking it successful." },
-        }).catch(() => undefined);
-      } catch {
-        await db.deploymentLog.create({
-          data: { deploymentId, level: "warn", message: "Staged deployment passed its smoke test, but promotion could not be confirmed. Nexora will retry without changing the active release." },
-        }).catch(() => undefined);
+      // A successful promotion request is persisted before the next poll.
+      // Do not submit it again while the provider still reports the deployment
+      // as a preview; keep polling until Vercel confirms the production target.
+      if (row.providerStatus !== "PROMOTING") {
+        try {
+          await getHostingProvider(row.hostingProvider).promoteDeployment(row.site.providerProjectId, row.providerDeploymentId!);
+          await db.deployment.updateMany({
+            where: { id: deploymentId, status: { in: [...ACTIVE_STATUSES] } },
+            data: { providerStatus: "PROMOTING", providerDeploymentUrl: url, providerTarget: remote.target ?? "preview" },
+          });
+          await db.deploymentLog.create({
+            data: { deploymentId, level: "info", message: "Staged deployment passed its smoke test. Production promotion requested; Nexora will verify production readiness before marking it successful." },
+          }).catch(() => undefined);
+        } catch {
+          await db.deploymentLog.create({
+            data: { deploymentId, level: "warn", message: "Staged deployment passed its smoke test, but promotion could not be confirmed. Nexora will retry without changing the active release." },
+          }).catch(() => undefined);
+        }
       }
       return;
     }
