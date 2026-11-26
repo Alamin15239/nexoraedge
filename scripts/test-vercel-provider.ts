@@ -137,7 +137,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
   calls.length = 0;
   const updates: Array<Record<string, unknown>> = [];
   let siteStatus = "";
-  const row = { id: "dep_1", siteId: "site_1", repoUrl: "https://github.com/owner/repo", branch: "main", fileCount: 1, totalSize: 10, hostingProvider: "vercel", providerDeploymentId: "dpl_test123", status: "DEPLOYING", site: { providerProjectId: "prj_test123" } };
+  const row = { id: "dep_1", siteId: "site_1", repoUrl: "https://github.com/owner/repo", branch: "main", fileCount: 1, totalSize: 10, hostingProvider: "vercel", providerDeploymentId: "dpl_test123", providerStatus: "READY", status: "DEPLOYING", site: { providerProjectId: "prj_test123" } };
   const fakeDb = {
     deployment: {
       findUnique: async () => row,
