@@ -40,6 +40,7 @@ let mode: "ok" | "unauthorized" = "ok";
 let mockedRemoteTarget = "preview";
 let mockedHealthStatus = 200;
 let mockedRollbackFailure = false;
+let mockedPromotionFailure = false;
 process.env.VERCEL_TOKEN = "test-token-never-real";
 process.env.VERCEL_TEAM_ID = "team_test123";
 delete process.env.NEXORA_ENABLE_VERCEL_CUSTOMER_HOSTING;
@@ -55,7 +56,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/v9/projects?")) return Response.json({ projects: [{ id: "prj_test123", name: "demo" }] });
   if (url.includes("/v11/projects")) return Response.json({ id: "prj_test123", name: "demo" });
   if (url.includes("/v2/files")) return new Response(JSON.stringify({ urls: [] }), { status: 200 });
-  if (url.includes("/v10/projects/") && url.includes("/promote/")) return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
+  if (url.includes("/v10/projects/") && url.includes("/promote/")) {
+    if (mockedPromotionFailure) return new Response(JSON.stringify({ error: { message: "promotion unavailable" } }), { status: 503 });
+    return Response.json({ id: "dpl_test123", readyState: "PROMOTING" });
+  }
   if (url.includes("/v1/projects/") && url.includes("/rollback/")) {
     if (mockedRollbackFailure) return new Response(JSON.stringify({ error: { message: "rollback unavailable" } }), { status: 503 });
     return Response.json({ id: "dpl_test123", readyState: "ROLLING_BACK" });
@@ -157,6 +161,25 @@ await check("promotes only after staging health checks and rolls back an unhealt
     row.providerStatus = "PROMOTING";
     await syncProviderDeployment(fakeDb, "dep_1");
     assert(calls.filter((call) => call.url.includes(promotionPath)).length === 1, "promotion was submitted repeatedly while already in progress");
+    // A provider rejection is not persisted as PROMOTING, so a later poll
+    // retries rather than permanently wedging the deployment.
+    const retryRow = { ...row, id: "dep_retry", providerStatus: "READY" };
+    const retryDb = {
+      deployment: {
+        findUnique: async () => retryRow,
+        updateMany: async () => ({ count: 1 }),
+        findFirst: async () => null,
+      },
+      deploymentLog: { create: async () => ({}) },
+      site: { updateMany: async () => ({ count: 1 }) },
+    } as any;
+    calls.length = 0;
+    mockedPromotionFailure = true;
+    await syncProviderDeployment(retryDb, "dep_retry");
+    assert(calls.filter((call) => call.url.includes(promotionPath)).length === 1, "failed promotion request was not attempted");
+    mockedPromotionFailure = false;
+    await syncProviderDeployment(retryDb, "dep_retry");
+    assert(calls.filter((call) => call.url.includes(promotionPath)).length === 2, "failed promotion request was not retried");
     mockedRemoteTarget = "production";
     await syncProviderDeployment(fakeDb, "dep_1");
     assert(updates.some((data) => data.status === "SUCCESS"), "production deployment was not marked successful after recheck");
@@ -199,6 +222,7 @@ await check("promotes only after staging health checks and rolls back an unhealt
     mockedRemoteTarget = "preview";
     mockedHealthStatus = 200;
     mockedRollbackFailure = false;
+    mockedPromotionFailure = false;
   }
 });
 await check("keeps Vercel customer hosting explicitly disabled by default", async () => {
