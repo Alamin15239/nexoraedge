@@ -91,33 +91,35 @@ export async function POST(req: NextRequest) {
       });
     }
     const matchingAliases = matchingVerifiedProductionAliases(expectedDomains, assignedAliases.map((item) => item.alias));
-    if (!matchingAliases.length) {
+    const normalizedExpectedDomains = [...new Set(expectedDomains.map((domain) => domain.trim().toLowerCase().replace(/\\.$/, "")))];
+    if (!matchingAliases.length || matchingAliases.length !== normalizedExpectedDomains.length) {
       return NextResponse.json({
         status: "ROLLBACK_PENDING",
         rollbackCompleted: false,
         trafficChangeConfirmed: false,
         healthCheck: { healthy: false, status: null },
-        message: "The target deployment does not yet own any verified production domain for this site.",
+        matchingAliases,
+        message: "The target deployment does not yet own every verified production domain for this site.",
       });
     }
 
-    let healthyAlias: string | null = null;
     let healthStatus: number | null = null;
     for (const alias of matchingAliases) {
       const health = await probeVerifiedProductionAlias(alias, expectedDomains);
-      if (health.healthy) { healthyAlias = alias; healthStatus = health.status; break; }
       healthStatus = health.status;
+      if (!health.healthy) {
+        return NextResponse.json({
+          status: "ROLLBACK_PENDING",
+          rollbackCompleted: false,
+          trafficChangeConfirmed: false,
+          healthCheck: { healthy: false, status: healthStatus },
+          matchingAliases,
+          failedAlias: alias,
+          message: "At least one verified production domain failed its HTTPS health check. Nexora site status was not changed.",
+        });
+      }
     }
-    if (!healthyAlias) {
-      return NextResponse.json({
-        status: "ROLLBACK_PENDING",
-        rollbackCompleted: false,
-        trafficChangeConfirmed: false,
-        healthCheck: { healthy: false, status: healthStatus },
-        matchingAliases,
-        message: "The production alias is assigned to the target, but its HTTPS health check has not passed. Nexora site status was not changed.",
-      });
-    }
+    const healthyAlias = matchingAliases[0];
 
     const updated = await db.site.updateMany({
       where: { id: site.id, status: { not: "SUSPENDED" }, hostingProvider: "vercel", providerProjectId: site.providerProjectId },
