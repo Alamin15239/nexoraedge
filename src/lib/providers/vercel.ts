@@ -1,5 +1,5 @@
 import { getRuntimeEnv } from "@/lib/runtime-env";
-import type { HostingDomain, HostingProvider } from "./contract";
+import type { HostingDeploymentAlias, HostingDomain, HostingProvider } from "./contract";
 
 
 const API_BASE = "https://api.vercel.com";
@@ -317,6 +317,19 @@ export async function getVercelDeployment(deploymentIdOrUrl: string): Promise<Ve
   return request<VercelDeployment>(`/v13/deployments/${encodeURIComponent(deploymentIdOrUrl)}`);
 }
 
+/** Read the aliases currently assigned to a deployment; this is read-only. */
+export async function listVercelDeploymentAliases(deploymentId: string): Promise<HostingDeploymentAlias[]> {
+  if (!/^dpl_[a-zA-Z0-9]+$/.test(deploymentId)) {
+    throw new VercelProviderError("Invalid deployment identifier for alias inspection.");
+  }
+  const result = await request<{ aliases?: Array<{ alias?: string }> }>(
+    `/v2/deployments/${encodeURIComponent(deploymentId)}/aliases`
+  );
+  return Array.isArray(result.aliases)
+    ? result.aliases.filter((item): item is { alias: string } => typeof item.alias === "string").map((item) => ({ alias: item.alias }))
+    : [];
+}
+
 /** Promote a health-checked staged deployment to the project production domains. */
 export async function promoteVercelDeployment(projectId: string, deploymentId: string): Promise<void> {
   if (!/^prj_[a-zA-Z0-9]+$/.test(projectId) || !/^dpl_[a-zA-Z0-9]+$/.test(deploymentId)) {
@@ -415,7 +428,7 @@ export const vercelHostingProvider: HostingProvider = {
   id: "vercel",
   verifyConnection: verifyVercelConnection,
   createProject: createVercelStandaloneProject,
-  getDeployment: getVercelDeployment,
+  getDeployment: getVercelDeployment,\n  listDeploymentAliases: listVercelDeploymentAliases,
   promoteDeployment: promoteVercelDeployment,
   rollbackDeployment: rollbackVercelDeployment,
   deployStaticFiles: createVercelDeploymentFromFiles,
