@@ -7,6 +7,7 @@ import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains"
 import { providerDomainReadiness } from "@/lib/providers/domain-readiness";
 import { providerActivationReadiness } from "@/lib/providers/activation-readiness";
 import { normalizeProviderDeploymentUrl, probeProviderDeployment } from "@/lib/providers/sync-deployment";
+import { probeVerifiedProductionAlias } from "@/lib/providers/manual-rollback";
 
 export const dynamic = "force-dynamic";
 
@@ -69,10 +70,12 @@ export async function POST(req: NextRequest) {
     const domains = await provider.listDomains(site.providerProjectId);
     const attached = domains.find((item) => item.name.toLowerCase() === domain);
     const dns = await getVercelDomainDnsConfiguration(domain);
+    const tls = await probeVerifiedProductionAlias(domain, [domain]);
     const domainReadiness = providerDomainReadiness({
       attached: Boolean(attached),
       providerVerified: attached?.verified === true,
       dnsMisconfigured: dns.misconfigured,
+      tlsHealthy: tls.healthy,
     });
     const readiness = providerActivationReadiness(preview.healthy, domainReadiness);
 
@@ -85,6 +88,8 @@ export async function POST(req: NextRequest) {
       healthStatus: preview.status,
       domain,
       domainReady: domainReadiness.readyToActivate,
+      customDomainHttpsHealthy: tls.healthy,
+      customDomainHttpsStatus: tls.status,
       readyToActivate: readiness.readyToActivate,
       reasons: readiness.reasons,
       requiresSeparateExplicitApproval: true,
