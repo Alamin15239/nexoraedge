@@ -79,7 +79,7 @@ async function check(name: string, fn: () => Promise<void>) {
 await check("exposes Vercel through the provider-neutral contract", async () => {
   assert(vercelHostingProvider.id === "vercel", "provider id mismatch");
   assert(selectHostingProvider([vercelHostingProvider], "vercel") === vercelHostingProvider, "provider selection failed");
-  assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.addDomain === "function" && typeof vercelHostingProvider.removeDomain === "function", "provider contract incomplete");
+  assert(typeof vercelHostingProvider.deployStaticFiles === "function" && typeof vercelHostingProvider.listDeploymentAliases === "function" && typeof vercelHostingProvider.addDomain === "function" && typeof vercelHostingProvider.removeDomain === "function", "provider contract incomplete");
   try { selectHostingProvider([vercelHostingProvider], "missing"); throw new Error("unknown provider accepted"); } catch (error) { assert(error instanceof Error && error.message.includes("not configured"), "wrong provider selection error"); }
 });
 await check("normalizes provider deployment URLs safely", async () => {
