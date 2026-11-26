@@ -39,7 +39,7 @@ export function Pricing() {
     if (buyNow) openCheckout();
     else
       toast.success(`${plan.name} Web Hosting added to cart`, {
-        description: unit === 0 ? "Free forever — no credit card" : `${formatUSD(unit)}/mo × ${termMonths}`,
+        description: unit === 0 ? "Free preview — no payment" : `${formatUSD(unit)}/mo × ${termMonths}`,
       });
   }
 
@@ -48,7 +48,7 @@ export function Pricing() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Web hosting that <span className="text-gradient">scales with you</span>
+            Static hosting <span className="text-gradient">in development</span>
           </h2>
           <p className="mt-4 text-muted-foreground text-lg">
             Start with a free Git-connected static site. Paid plans are previews only while billing and additional hosting services are being built.
@@ -97,7 +97,7 @@ export function Pricing() {
               >
                 {plan.popular && (
                   <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-violet-600 to-cyan-500 text-white border-0 px-3 py-1">
-                    Most popular
+                    Planned tier
                   </Badge>
                 )}
                 {plan.badge && !plan.popular && (
