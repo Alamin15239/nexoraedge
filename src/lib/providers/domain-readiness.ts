@@ -2,6 +2,7 @@ export interface ProviderDomainReadinessState {
   attached: boolean;
   providerVerified: boolean;
   dnsMisconfigured: boolean;
+  tlsHealthy: boolean;
 }
 
 export interface ProviderDomainReadiness {
@@ -17,5 +18,6 @@ export function providerDomainReadiness(
   if (!state.attached) reasons.push("Domain is not attached to the provider project.");
   if (!state.providerVerified) reasons.push("Provider ownership or domain verification is still pending.");
   if (state.dnsMisconfigured) reasons.push("Provider reports that DNS is not configured correctly.");
+  if (!state.tlsHealthy) reasons.push("Custom-domain HTTPS certificate or endpoint is not healthy yet.");
   return { readyToActivate: reasons.length === 0, reasons };
 }
