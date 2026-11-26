@@ -55,6 +55,8 @@ const landingFiles = [
   "src/components/landing/features.tsx",
   "src/components/landing/pricing.tsx",
   "src/components/landing/faq.tsx",
+  "src/components/landing/domains-section.tsx",
+  "src/components/landing/cta-band.tsx",
 ].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
 const landingCopy = landingFiles.join("\\n").toLowerCase();
 for (const unsupported of [
@@ -67,6 +69,10 @@ for (const unsupported of [
   "1 gb of nvme storage",
   "free dns management",
   "zero downtime",
+  "free whois",
+  "search availability across 12 extensions",
+  "30-day money-back guarantee",
+  "launch your website",
 ]) {
   if (landingCopy.includes(unsupported)) {
     throw new Error(`Unsupported public marketing claim remains: ${unsupported}`);

@@ -20,18 +20,17 @@ export function CtaBand() {
           />
           <div className="relative">
             <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Launch your website <span className="text-gradient">tonight</span>
+              Try the current <span className="text-gradient">development preview</span>
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
-              From domain to deployment in minutes — with a 30-day money-back guarantee
-              if it&apos;s not the fastest hosting you&apos;ve used.
+              Explore GitHub-connected static publishing, deployment history and measured usage. Paid checkout and domain registration are not available yet.
             </p>
             <Button
               size="lg"
               onClick={() => scrollTo("hosting")}
               className="mt-8 h-12 px-8 font-semibold bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white border-0 shadow-xl shadow-violet-600/25"
             >
-              Get started now <ArrowRight className="ml-2 h-4 w-4" />
+              Explore free preview <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </div>
         </div>

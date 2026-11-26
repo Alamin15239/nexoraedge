@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 const LINKS = [
   { id: "hosting", label: "Hosting" },
-  { id: "domains", label: "Domains" },
+  { id: "domains", label: "Roadmap" },
   { id: "features", label: "Features" },
   { id: "faq", label: "FAQ" },
 ];
