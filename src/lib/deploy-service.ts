@@ -6,6 +6,7 @@ import { SiteError, slugifySubdomain, isValidSubdomain, subdomainProblem } from 
 import { getUserToken, GhError, listBranches } from "@/lib/github";
 import { runDeployment } from "@/lib/deploy-pipeline";
 import { getHostingProvider } from "@/lib/providers/registry";
+import { getActiveHostingEntitlement, HostingEntitlementError } from "@/lib/hosting-entitlements";
 
 export const ACTIVE_STATUSES = new Set(["QUEUED", "BUILDING", "DEPLOYING"]);
 export const TERMINAL_STATUSES = new Set(["SUCCESS", "FAILED", "CANCELED"]);
@@ -97,6 +98,15 @@ export async function createDeployment(
 ): Promise<DeploymentRowMinimal> {
   const { owner, repo } = input;
 
+  // Every deployment (including redeploys) requires a currently active hosting line item.
+  let entitlement;
+  try {
+    entitlement = await getActiveHostingEntitlement(db, input.userId);
+  } catch (error) {
+    if (error instanceof HostingEntitlementError) throw new SiteError(error.message);
+    throw error;
+  }
+
   // One active deployment per site at a time.
   if (input.siteId) {
     const running = await db.deployment.findFirst({
@@ -151,18 +161,24 @@ export async function createDeployment(
     if (reserved) throw new SiteError(reserved);
     const clash = await db.site.findUnique({ where: { subdomain }, select: { id: true } });
     if (clash) throw new SiteError(`Subdomain "${subdomain}" is already in use — pick another one`);
-    const count = await db.site.count({ where: { userId: input.userId } });
-    if (count >= 20) throw new SiteError("Site limit reached (20 sites per account)");
-    const created = await db.site.create({
-      data: {
-        userId: input.userId,
-        subdomain,
-        name: repo,
-        repoUrl: `https://github.com/${owner}/${repo}`,
-        branch,
-        status: "BUILDING",
-      },
-      select: { id: true },
+    // Serialize per-account quota checks so concurrent requests cannot exceed the plan limit.
+    const created = await db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", input.userId);
+      const count = await tx.site.count({ where: { userId: input.userId } });
+      if (count >= entitlement.maxSites) {
+        throw new SiteError(`Your ${entitlement.plan} plan allows up to ${entitlement.maxSites} website(s).`);
+      }
+      return tx.site.create({
+        data: {
+          userId: input.userId,
+          subdomain,
+          name: repo,
+          repoUrl: `https://github.com/${owner}/${repo}`,
+          branch,
+          status: "BUILDING",
+        },
+        select: { id: true },
+      });
     });
     siteId = created.id;
   }
