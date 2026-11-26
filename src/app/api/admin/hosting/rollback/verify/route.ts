@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
       });
     }
     const matchingAliases = matchingVerifiedProductionAliases(expectedDomains, assignedAliases.map((item) => item.alias));
-    const normalizedExpectedDomains = [...new Set(expectedDomains.map((domain) => domain.trim().toLowerCase().replace(/\\.$/, "")))];
+    const normalizedExpectedDomains = [...new Set(expectedDomains.map((domain) => domain.trim().toLowerCase().replace(/\.$/, "")))];
     if (!matchingAliases.length || matchingAliases.length !== normalizedExpectedDomains.length) {
       return NextResponse.json({
         status: "ROLLBACK_PENDING",
