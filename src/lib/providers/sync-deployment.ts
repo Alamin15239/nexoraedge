@@ -140,7 +140,7 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         }),
         db.site.findUnique({ where: { id: row.siteId }, select: { status: true } }),
       ]);
-      let rolledBack = false;
+      let rollbackRequested = false;
       let rollbackError: string | null = null;
       if (previous?.providerDeploymentId && row.site.providerProjectId) {
         try {
@@ -149,7 +149,9 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
             previous.providerDeploymentId,
             "Nexora automatic rollback: new release failed its production health check"
           );
-          rolledBack = true;
+          // A successful API response confirms only that Vercel accepted the
+          // rollback request. It does not prove the previous release is live.
+          rollbackRequested = true;
         } catch {
           rollbackError = "Automatic rollback request failed.";
         }
@@ -165,9 +167,11 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         await db.site.update({
           where: { id: row.siteId },
           data: {
-            status: rolledBack ? "ACTIVE" : "FAILED",
-            lastError: rolledBack
-              ? `${message} Traffic was rolled back to the previous successful release.`
+            // Keep the site non-active until a later health/alias check
+            // proves the previous production release is actually serving.
+            status: "FAILED",
+            lastError: rollbackRequested
+              ? `${message} The provider accepted a rollback request, but production recovery is not yet verified. Confirm the previous release is serving before reactivating this site.`
               : rollbackError
                 ? `${message} ${rollbackError} Manual recovery may be required.`
                 : `${message} No previous successful release was available for rollback.`,
@@ -175,8 +179,8 @@ export async function syncProviderDeployment(db: PrismaClient, deploymentId: str
         }).catch(() => undefined);
       }
       await db.deploymentLog.create({
-        data: { deploymentId, level: "error", message: rolledBack
-          ? `${message} Production traffic was rolled back to the previous successful deployment.`
+        data: { deploymentId, level: "error", message: rollbackRequested
+          ? `${message} Provider accepted the rollback request; recovery still requires production health verification.`
           : `${message} ${rollbackError ?? "No eligible previous deployment was available for rollback."}` },
       }).catch(() => undefined);
       return;
