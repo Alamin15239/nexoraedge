@@ -35,7 +35,7 @@ const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: st
 interface AccountUsage {
   plan: { active: boolean; id: string | null };
   sites: { used: number; limit: number | null; remaining: number | null };
-  storage: { usedBytes: number; limitBytes: number | null; remainingBytes: number | null; measured: boolean; scope: string };
+  storage: { usedBytes: number; limitBytes: number | null; remainingBytes: number | null; measured: boolean; perSiteLimitBytes: number; maxFileBytes: number; maxFilesPerSite: number; scope: string };
   bandwidth: { measured: boolean; status: string; message: string };
   databases: { provisioned: boolean; status: string; message: string };
 }
@@ -253,7 +253,7 @@ export function Dashboard() {
                       <p className="text-xs text-muted-foreground">
                         Bandwidth: {usage.bandwidth.measured ? "Measured" : "Not measured"} · Managed databases: {usage.databases.provisioned ? "Available" : "Not provisioned"}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">{usage.storage.scope}</p>
+                      <p className="text-[11px] text-muted-foreground">{usage.storage.scope} Per-site limits: {formatUsageBytes(usage.storage.perSiteLimitBytes)}, {formatUsageBytes(usage.storage.maxFileBytes)} per file, {usage.storage.maxFilesPerSite} files maximum.</p>
                     </>
                   )}
                 </CardContent>
