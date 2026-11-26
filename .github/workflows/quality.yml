@@ -53,7 +53,10 @@ jobs:
       - name: Test admin manual rollback safeguards
         run: bun run test:manual-rollback
 
-      - name: Test rollback verification API\n        run: bun run test:rollback-verification\n\n      - name: Test Vercel domain DNS inspection
+      - name: Test rollback verification API
+        run: bun run test:rollback-verification
+
+      - name: Test Vercel domain DNS inspection
         run: bun run test:vercel-domains
 
       - name: Test provider domain preparation safety
