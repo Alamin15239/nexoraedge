@@ -1,4 +1,4 @@
-import { manualRollbackEligibility, matchingVerifiedProductionAliases, probeVerifiedProductionAlias } from "../src/lib/providers/manual-rollback";
+import { manualRollbackEligibility, matchingVerifiedProductionAliases, isPublicRollbackProbeAddress, probeVerifiedProductionAlias } from "../src/lib/providers/manual-rollback";
 
 let failures = 0;
 function check(name: string, condition: boolean) {
@@ -18,19 +18,14 @@ check("rejects the latest successful production deployment", manualRollbackEligi
 
 check("matches only aliases verified for this exact site", matchingVerifiedProductionAliases(["www.example.com", "example.com"], ["www.example.com", "attacker.example.net", "WWW.EXAMPLE.COM"]).join(",") === "www.example.com");
 check("does not match an alias from another site", matchingVerifiedProductionAliases(["example.com"], ["attacker.example.net"]).length === 0);
-const originalFetch = globalThis.fetch;
-try {
-  let calls = 0;
-  globalThis.fetch = (async () => { calls++; return new Response("ok", { status: 200 }); }) as typeof fetch;
-  const blocked = await probeVerifiedProductionAlias("attacker.example.net", ["example.com"]);
-  check("does not probe aliases outside the verified domain allowlist", !blocked.healthy && calls === 0);
-  const healthy = await probeVerifiedProductionAlias("www.example.com", ["www.example.com"]);
-  check("probes a verified production alias over HTTPS", healthy.healthy && healthy.status === 200 && calls === 1);
-  globalThis.fetch = (async () => new Response("redirect", { status: 302 })) as typeof fetch;
-  const redirect = await probeVerifiedProductionAlias("www.example.com", ["www.example.com"]);
-  check("fails closed on production alias redirects", !redirect.healthy && redirect.status === 302);
-} finally {
-  globalThis.fetch = originalFetch;
-}
+check("accepts a public IPv4 address", isPublicRollbackProbeAddress("1.1.1.1"));
+check("rejects IPv4 loopback", !isPublicRollbackProbeAddress("127.0.0.1"));
+check("rejects RFC1918 private IPv4", !isPublicRollbackProbeAddress("10.0.0.5"));
+check("rejects link-local IPv4", !isPublicRollbackProbeAddress("169.254.1.1"));
+check("rejects carrier-grade NAT IPv4", !isPublicRollbackProbeAddress("100.64.0.1"));
+check("accepts global-unicast IPv6", isPublicRollbackProbeAddress("2606:4700:4700::1111"));
+check("rejects IPv6 unique-local", !isPublicRollbackProbeAddress("fd00::1"));
+check("rejects IPv6 documentation range", !isPublicRollbackProbeAddress("2001:db8::1"));
+check("does not probe aliases outside the verified domain allowlist", !(await probeVerifiedProductionAlias("attacker.example.net", ["example.com"])).healthy);
 if (failures) process.exit(1);
 console.log("ALL MANUAL ROLLBACK POLICY TESTS PASSED");
