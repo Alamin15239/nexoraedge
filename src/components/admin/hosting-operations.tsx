@@ -20,6 +20,7 @@ type Inventory = { sites: Site[]; provisioningEnabled: boolean; customerHostingE
 type PreviewResult = { deploymentId: string; previewUrl: string; providerStatus: string; previewHealthy: boolean; readyToActivate: boolean; reasons: string[]; trafficChanged: false; instructions: string };
 type ActivationResult = { readyToActivate: boolean; reasons: string[]; requiresSeparateExplicitApproval: true; trafficChanged: false; dnsChanged: false };
 type RollbackResult = { status: string; rollbackCompleted: false; trafficChangeConfirmed: false; message: string };
+type RollbackVerificationResult = { status: string; rollbackCompleted: boolean; trafficChangeConfirmed: boolean; productionAlias?: string; healthCheck: { healthy: boolean; status: number | null }; message: string };
 
 export function HostingOperations() {
   const [inventory, setInventory] = useState<Inventory | null>(null);
@@ -31,6 +32,7 @@ export function HostingOperations() {
   const [activationResults, setActivationResults] = useState<Record<string, ActivationResult>>({});
   const [rollbackTargets, setRollbackTargets] = useState<Record<string, string>>({});
   const [rollbackResults, setRollbackResults] = useState<Record<string, RollbackResult>>({});
+  const [rollbackVerificationResults, setRollbackVerificationResults] = useState<Record<string, RollbackVerificationResult>>({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -116,6 +118,24 @@ export function HostingOperations() {
     } finally { setBusy(null); }
   }
 
+  async function verifyRollback(site: Site) {
+    const deploymentId = rollbackTargets[site.id];
+    if (!deploymentId) { toast.error("Select the production release to verify."); return; }
+    setBusy(site.id + ":rollback-verify");
+    try {
+      const result = await post("/api/admin/hosting/rollback/verify", { siteId: site.id, deploymentId }) as RollbackVerificationResult;
+      setRollbackVerificationResults((old) => ({ ...old, [site.id]: result }));
+      if (result.rollbackCompleted) {
+        toast.success("Rollback verified. Production alias is healthy and the site is ACTIVE.");
+        await refresh();
+      } else {
+        toast.message("Rollback is not verified yet. Nexora has not marked the site healthy.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Rollback verification failed");
+    } finally { setBusy(null); }
+  }
+
   return (
     <Card className="border-white/10 bg-[#101624]">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -172,8 +192,10 @@ export function HostingOperations() {
                   {site.deployments.filter((item) => item.hostingProvider === "vercel" && item.status === "SUCCESS" && item.providerTarget === "production" && item.providerDeploymentId && item.id !== site.deployments.find((candidate) => candidate.hostingProvider === "vercel" && candidate.status === "SUCCESS" && candidate.providerTarget === "production" && candidate.providerDeploymentId)?.id).map((item) => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} · {item.providerDeploymentId}</option>)}
                 </select>
                 <Button size="sm" variant="destructive" disabled={!inventory.customerHostingEnabled || !rollbackTargets[site.id] || busy !== null} onClick={() => void requestRollback(site)}>Request rollback</Button>
+                <Button size="sm" variant="outline" disabled={!inventory.customerHostingEnabled || !rollbackTargets[site.id] || busy !== null} onClick={() => void verifyRollback(site)}>Verify completion</Button>
                 <p className="w-full text-[11px] text-muted-foreground">Requires customer hosting to be enabled. The request can affect live traffic; completion and health must be checked separately.</p>
                 {rollbackResults[site.id] && <p className="w-full text-xs text-amber-300">{rollbackResults[site.id].status}: {rollbackResults[site.id].message}</p>}
+                {rollbackVerificationResults[site.id] && <p className="w-full text-xs text-muted-foreground">{rollbackVerificationResults[site.id].status}: {rollbackVerificationResults[site.id].message}{rollbackVerificationResults[site.id].healthCheck.status ? " (HTTP " + rollbackVerificationResults[site.id].healthCheck.status + ")" : ""}</p>}
               </div>}
               {domainResults[site.id] && <div className="rounded-lg bg-white/[0.03] p-3 space-y-2">
                 <p className="text-sm font-medium">{domainResults[site.id].title}</p>
