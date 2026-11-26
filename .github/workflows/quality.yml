@@ -38,6 +38,9 @@ jobs:
       - name: Test encrypted credential storage
         run: bun run test:secrets
 
+      - name: Test hosting plan entitlements
+        run: bun run test:hosting-entitlements
+
       - name: Test remote build workflow security
         run: bun run test:workflow
 
