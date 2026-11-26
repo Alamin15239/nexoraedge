@@ -208,7 +208,8 @@ await check("promotes only after staging health checks and rolls back an unhealt
     assert(rollbackCandidateQuery?.where?.providerTarget === "production", "automatic rollback did not restrict candidates to production releases");
     assert(rollbackCandidateQuery?.where?.status === "SUCCESS" && rollbackCandidateQuery?.where?.providerDeploymentId?.not === null, "automatic rollback candidate was not required to be successful and provider-backed");
     assert(calls.some((call) => call.url.includes("/v1/projects/prj_test123/rollback/dpl_test123")), "unhealthy production release did not request rollback");
-    assert(failedStatus.current?.status === "FAILED" && rollbackSiteStatus === "ACTIVE", "rollback did not preserve the previous healthy site");
+    assert(failedStatus.current?.status === "FAILED" && rollbackSiteStatus === "FAILED", "accepted rollback request was incorrectly treated as verified recovery");
+    assert(rollbackLastError.includes("not yet verified"), "rollback recovery verification warning is missing");
     mockedRollbackFailure = true;
     rollbackSiteStatus = "";
     rollbackLastError = "";
