@@ -58,7 +58,7 @@ export function isPublicRollbackProbeAddress(address: string): boolean {
     // Only global-unicast 2000::/3 is accepted. Exclude documentation,
     // transition, and benchmarking ranges that are not public endpoints.
     if (!normalized.startsWith("2") && !normalized.startsWith("3")) return false;
-    if (normalized.startsWith("2001:") && (normalized.startsWith("2001:0:") || normalized.startsWith("2001:1:") || normalized.startsWith("2001:2:") || normalized.startsWith("2001:db8:"))) return false;
+    if (normalized.startsWith("2001:") && (normalized.startsWith("2001:0:") || normalized.startsWith("2001:1:") || normalized.startsWith("2001:2:") || normalized.startsWith("2001:10:") || normalized.startsWith("2001:20:") || normalized.startsWith("2001:db8:"))) return false;
     if (normalized.startsWith("2002:") || normalized.startsWith("3fff:")) return false;
     return true;
   }
