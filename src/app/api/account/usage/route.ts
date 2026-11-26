@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { getActiveHostingEntitlement, HostingEntitlementError } from "@/lib/hosting-entitlements";
+import { SITE_LIMITS } from "@/lib/sites";
 
 export const dynamic = "force-dynamic";
 
