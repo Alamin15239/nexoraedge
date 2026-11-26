@@ -5,6 +5,7 @@ import {
   assertStorageQuota,
 } from "../src/lib/hosting-entitlements";
 import { SITE_LIMITS } from "../src/lib/sites";
+import { HOSTING_PLANS } from "../src/lib/products";
 
 const expected = { free: 1, starter: 1, business: 25, pro: 100 } as const;
 if (JSON.stringify(HOSTING_PLAN_SITE_LIMITS) !== JSON.stringify(expected)) {
@@ -35,8 +36,6 @@ let invalidUsageRejected = false;
 try { assertStorageQuota(-1, 0, 100); } catch { invalidUsageRejected = true; }
 if (!invalidUsageRejected) throw new Error("Invalid storage usage must fail closed.");
 console.log("Storage quota boundary tests passed.");
-
-import { HOSTING_PLANS } from "../src/lib/products";
 
 for (const plan of HOSTING_PLANS) {
   if (plan.specs.storage !== "6 MB per site" || plan.specs.bandwidth !== "Not metered" || plan.specs.databases !== "Not available") {
