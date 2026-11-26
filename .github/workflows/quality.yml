@@ -44,6 +44,9 @@ jobs:
       - name: Test remote build OIDC identity binding
         run: bun run test:remote-auth
 
+      - name: Test remote build lifecycle and cancellation races
+        run: bun run test:remote-build-lifecycle
+
       - name: Test static site serving security
         run: bun run test:site-serving
 
