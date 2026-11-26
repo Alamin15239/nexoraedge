@@ -25,7 +25,8 @@
     "test:provider-serving": "bun scripts/test-provider-site-serving.ts",
     "test:provider-domain-verification": "bun scripts/test-provider-aware-domain-verification.ts",
     "test:provider-activation-readiness": "bun scripts/test-provider-activation-readiness.ts",
-    "test:manual-rollback": "bun scripts/test-manual-rollback.ts"
+    "test:manual-rollback": "bun scripts/test-manual-rollback.ts",
+    "test:rollback-verification": "bun scripts/test-rollback-verification-route.ts"
   },
   "engines": {
     "node": "22.x"
