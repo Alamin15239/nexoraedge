@@ -149,8 +149,14 @@ await check("promotes only after staging health checks and rolls back an unhealt
   } as any;
   try {
     await syncProviderDeployment(fakeDb, "dep_1");
-    assert(calls.some((call) => call.url.includes("/v10/projects/prj_test123/promote/dpl_test123")), "healthy preview was not promoted");
+    const promotionPath = "/v10/projects/prj_test123/promote/dpl_test123";
+    assert(calls.filter((call) => call.url.includes(promotionPath)).length === 1, "healthy preview was not promoted exactly once");
     assert(updates.some((data) => data.providerStatus === "PROMOTING") && !updates.some((data) => data.status === "SUCCESS"), "preview was marked successful before production promotion");
+    // Simulate another poll while Vercel still reports target=preview and the
+    // first promotion request is already accepted.
+    row.providerStatus = "PROMOTING";
+    await syncProviderDeployment(fakeDb, "dep_1");
+    assert(calls.filter((call) => call.url.includes(promotionPath)).length === 1, "promotion was submitted repeatedly while already in progress");
     mockedRemoteTarget = "production";
     await syncProviderDeployment(fakeDb, "dep_1");
     assert(updates.some((data) => data.status === "SUCCESS"), "production deployment was not marked successful after recheck");
