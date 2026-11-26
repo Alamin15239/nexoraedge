@@ -91,6 +91,7 @@ for (const previewHealthy of [false, true]) {
           );
         }
         combinationsChecked += 1;
+        }
       }
     }
   }
