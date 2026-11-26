@@ -262,6 +262,14 @@ await check("retrieves and triggers Vercel ownership verification challenges", a
   await verifyVercelProjectDomain("prj_test123", "www.example.com");
   assert(calls.some((call) => call.url.includes("/v9/projects/prj_test123/domains/www.example.com/verify") && call.init.method === "POST"), "Vercel ownership verification was not triggered");
 });
+await check("lists aliases currently assigned to a deployment", async () => {
+  calls.length = 0;
+  const aliases = await vercelHostingProvider.listDeploymentAliases("dpl_test123");
+  assert(Array.isArray(aliases) && aliases.some((item) => item.alias === "customer.example.com"), "deployment alias was not returned");
+  const call = calls.find((item) => item.url.includes("/v2/deployments/dpl_test123/aliases"));
+  assert(call?.init.method === undefined || call?.init.method === "GET", "alias lookup was not read-only");
+  await rejects(() => vercelHostingProvider.listDeploymentAliases("bad"), "invalid deployment ID accepted for alias lookup");
+});
 await check("promotes staged deployments and rolls back to a previous production release", async () => {
   calls.length = 0;
   await promoteVercelDeployment("prj_test123", "dpl_test123");
