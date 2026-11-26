@@ -1,3 +1,7 @@
+import { lookup as dnsLookup } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+
 export interface ManualRollbackSite {
   status: string;
   hostingProvider: string;
@@ -32,22 +36,76 @@ export function matchingVerifiedProductionAliases(expectedDomains: string[], ass
     .filter((alias) => expected.has(alias) && /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(alias) && !alias.includes(".."));
 }
 
-/** Probe only a domain already matched against this site's verified domain allowlist. */
+/** Reject non-global IP ranges before making a server-side HTTPS request. */
+export function isPublicRollbackProbeAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const octets = address.split(".").map(Number);
+    const [a, b, c] = octets;
+    if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && (b === 0 || b === 168)) return false;
+    if (a === 192 && b === 88 && c === 99) return false;
+    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    return true;
+  }
+  if (family === 6) {
+    const normalized = address.toLowerCase().split("%")[0];
+    // Only global-unicast 2000::/3 is accepted. Exclude documentation,
+    // transition, and benchmarking ranges that are not public endpoints.
+    if (!normalized.startsWith("2") && !normalized.startsWith("3")) return false;
+    if (normalized.startsWith("2001:db8:") || normalized.startsWith("2002:") || normalized.startsWith("2001:0:")) return false;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Probe an exact verified domain over HTTPS without following redirects.
+ * DNS answers are checked and pinned into the TLS request to prevent private
+ * address access and DNS-rebinding between validation and connection.
+ */
 export async function probeVerifiedProductionAlias(alias: string, expectedDomains: string[]): Promise<{ healthy: boolean; status: number | null }> {
-  const hostname = alias.trim().toLowerCase().replace(/\.$/, "");
+  const hostname = alias.trim().toLowerCase().replace(/\\.$/, "");
   if (!matchingVerifiedProductionAliases(expectedDomains, [hostname]).includes(hostname)) return { healthy: false, status: null };
-  const url = new URL(`https://${hostname}/`);
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: { range: "bytes=0-0", accept: "text/html,*/*;q=0.8" },
-      cache: "no-store",
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
+    const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some((entry) => !isPublicRollbackProbeAddress(entry.address))) {
+      return { healthy: false, status: null };
+    }
+    const pinned = addresses[0];
+    return await new Promise((resolve) => {
+      let settled = false;
+      const finish = (result: { healthy: boolean; status: number | null }) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      const pinnedLookup = ((_: string, __: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+        callback(null, pinned.address, pinned.family);
+      }) as LookupFunction;
+      const request = httpsRequest({
+        hostname,
+        servername: hostname,
+        path: "/",
+        method: "GET",
+        headers: { range: "bytes=0-0", accept: "text/html,*/*;q=0.8" },
+        lookup: pinnedLookup,
+        rejectUnauthorized: true,
+        timeout: 10_000,
+      }, (response) => {
+        const status = response.statusCode ?? null;
+        response.resume();
+        finish({ healthy: status !== null && status >= 200 && status < 300, status });
+      });
+      request.on("timeout", () => request.destroy(new Error("Production health probe timed out")));
+      request.on("error", () => finish({ healthy: false, status: null }));
+      request.end();
     });
-    const healthy = response.status >= 200 && response.status < 300;
-    await response.body?.cancel().catch(() => undefined);
-    return { healthy, status: response.status };
   } catch {
     return { healthy: false, status: null };
   }
