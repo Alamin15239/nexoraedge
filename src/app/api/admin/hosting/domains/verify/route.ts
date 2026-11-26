@@ -6,6 +6,7 @@ import { normalizeDomain, isValidDomain } from "@/lib/domains";
 import { getHostingProviderForProjectProvisioning } from "@/lib/providers/registry";
 import { getVercelDomainDnsConfiguration } from "@/lib/providers/vercel-domains";
 import { providerDomainReadiness } from "@/lib/providers/domain-readiness";
+import { probeVerifiedProductionAlias } from "@/lib/providers/manual-rollback";
 
 export const dynamic = "force-dynamic";
 
@@ -52,16 +53,19 @@ export async function POST(req: NextRequest) {
     const domains = await provider.listDomains(site.providerProjectId);
     const attached = domains.find((item) => item.name.toLowerCase() === domain);
     const dns = await getVercelDomainDnsConfiguration(domain);
+    const tls = await probeVerifiedProductionAlias(domain, [domain]);
     const readiness = providerDomainReadiness({
       attached: Boolean(attached),
       providerVerified: attached?.verified === true,
       dnsMisconfigured: dns.misconfigured,
+      tlsHealthy: tls.healthy,
     });
     return NextResponse.json({
       domain,
       ...readiness,
       provider: { attached: Boolean(attached), verified: attached?.verified ?? false },
       dns,
+      tls,
       trafficChanged: false,
       hostingProviderChanged: false,
     });
