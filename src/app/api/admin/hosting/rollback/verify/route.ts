@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     db.deploymentLog.findFirst({
       where: {
         deploymentId,
-        AND: [{ message: { contains: "Administrator" } }, { message: { contains: "rollback" } }],
+        AND: [{ message: { contains: "Administrator" } }, { message: { contains: "rollback" } }, { message: { contains: "Provider accepted the request" } }],
       },
       select: { id: true },
     }),
@@ -121,19 +121,19 @@ export async function POST(req: NextRequest) {
     }
     const healthyAlias = matchingAliases[0];
 
-    const updated = await db.site.updateMany({
-      where: { id: site.id, status: { not: "SUSPENDED" }, hostingProvider: "vercel", providerProjectId: site.providerProjectId },
-      data: { status: "ACTIVE", lastError: null },
-    });
-    if (!updated.count) {
-      return NextResponse.json({ error: "Site state changed during verification; no status update was applied." }, { status: 409 });
-    }
-    await db.deploymentLog.create({
-      data: {
-        deploymentId: target.id,
-        level: "info",
-        message: `Administrator ${user.id} verified rollback completion: Vercel assigned production alias ${healthyAlias} to this deployment and HTTPS returned HTTP ${healthStatus}. Nexora site marked ACTIVE.`,
-      },
+    await db.$transaction(async (tx) => {
+      const updated = await tx.site.updateMany({
+        where: { id: site.id, status: { not: "SUSPENDED" }, hostingProvider: "vercel", providerProjectId: site.providerProjectId },
+        data: { status: "ACTIVE", lastError: null },
+      });
+      if (!updated.count) throw new Error("Site state changed during verification.");
+      await tx.deploymentLog.create({
+        data: {
+          deploymentId: target.id,
+          level: "info",
+          message: `Administrator ${user.id} verified rollback completion: Vercel assigned production alias ${healthyAlias} to this deployment and HTTPS returned HTTP ${healthStatus}. Nexora site marked ACTIVE.`,
+        },
+      });
     });
     return NextResponse.json({
       status: "ROLLBACK_VERIFIED",
