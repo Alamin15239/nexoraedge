@@ -15,6 +15,10 @@ export function Pricing() {
 
   function order(planId: PlanId, buyNow: boolean) {
     const plan = HOSTING_PLANS.find((p) => p.id === planId)!;
+    if (planId !== "free") {
+      toast.info("Paid hosting is not available yet", { description: "Checkout will open after payment processing is implemented." });
+      return;
+    }
     const unit = hostingPrice(planId, termMonths);
     const total = hostingTotal(planId, termMonths);
     const item = {
@@ -47,7 +51,7 @@ export function Pricing() {
             Web hosting that <span className="text-gradient">scales with you</span>
           </h2>
           <p className="mt-4 text-muted-foreground text-lg">
-            Every plan includes free SSL, daily backups and unmetered traffic. Cancel anytime.
+            Start with a free Git-connected static site. Paid plans are previews only while billing and additional hosting services are being built.
           </p>
         </div>
 
@@ -102,18 +106,15 @@ export function Pricing() {
                   </Badge>
                 )}
                 <h3 className="text-lg font-semibold">{plan.name}</h3>
+                {plan.id !== "free" && <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-amber-300">Preview — ordering disabled</p>}
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
 
                 <div className="mt-5 flex items-end gap-1.5">
-                  <span className="text-4xl font-extrabold tracking-tight">{formatUSD(unit)}</span>
-                  <span className="pb-1 text-sm text-muted-foreground">/mo</span>
+                  <span className="text-4xl font-extrabold tracking-tight">{plan.id === "free" ? formatUSD(unit) : formatUSD(plan.monthly)}</span>
+                  <span className="pb-1 text-sm text-muted-foreground">{plan.id === "free" ? "/mo" : "planned /mo"}</span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {unit === 0
-                    ? "free forever — no credit card required"
-                    : termMonths === 1
-                      ? "billed monthly"
-                      : `${formatUSD(total)} billed for ${termMonths} months`}
+                  {plan.id === "free" ? "Free preview — no payment required" : "Indicative pricing only; paid checkout is disabled"}
                 </p>
 
                 <ul className="mt-6 space-y-2.5 text-sm flex-1">
@@ -128,6 +129,7 @@ export function Pricing() {
                 <div className="mt-7 flex gap-2">
                   <Button
                     variant={plan.popular ? "default" : "outline"}
+                    disabled={plan.id !== "free"}
                     onClick={() => order(plan.id, false)}
                     className={cn(
                       "flex-1 h-11 font-semibold",
@@ -136,10 +138,11 @@ export function Pricing() {
                         : "border-white/15 hover:bg-white/5"
                     )}
                   >
-                    {plan.id === "free" ? "Start for free" : "Add to cart"}
+                    {plan.id === "free" ? "Start free preview" : "Coming soon"}
                   </Button>
                   <Button
                     variant="ghost"
+                    disabled={plan.id !== "free"}
                     onClick={() => order(plan.id, true)}
                     className="h-11 px-3 text-muted-foreground hover:text-foreground"
                     aria-label={`Buy ${plan.name} now`}
@@ -153,7 +156,7 @@ export function Pricing() {
         </div>
 
         <p className="mt-8 text-center text-sm text-muted-foreground">
-          All prices in USD. 30-day money-back guarantee on every hosting plan.
+          Paid plan prices are indicative and are not currently purchasable. No paid checkout or money-back guarantee is being offered.
         </p>
       </div>
     </section>
