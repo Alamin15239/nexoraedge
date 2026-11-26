@@ -22,6 +22,7 @@ import {
 } from "@/lib/remote-build";
 import { decryptSecret } from "@/lib/secrets";
 import { submitProviderStaticFiles } from "@/lib/providers/publish-static";
+import { assertAccountStorageQuota } from "@/lib/hosting-entitlements";
 
 export type DeploymentStatus = "QUEUED" | "BUILDING" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELED";
 
@@ -321,6 +322,10 @@ async function publish(ctx: Ctx, files: Files): Promise<boolean> {
   // Replace the published file set atomically: a failed batch must not leave
   // customers with a partially deleted or partially uploaded site.
   await db.$transaction(async (tx) => {
+    const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
+    const site = await tx.site.findUnique({ where: { id: opts.siteId }, select: { userId: true } });
+    if (!site) throw new SiteError("Site not found; publication was stopped.");
+    await assertAccountStorageQuota(tx, site.userId, opts.siteId, incomingBytes);
     await tx.siteFile.deleteMany({ where: { siteId: opts.siteId } });
     for (let i = 0; i < rows.length; i += 10) {
       await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
