@@ -71,7 +71,7 @@ export function isPublicRollbackProbeAddress(address: string): boolean {
  * address access and DNS-rebinding between validation and connection.
  */
 export async function probeVerifiedProductionAlias(alias: string, expectedDomains: string[]): Promise<{ healthy: boolean; status: number | null }> {
-  const hostname = alias.trim().toLowerCase().replace(/\\.$/, "");
+  const hostname = alias.trim().toLowerCase().replace(/\.$/, "");
   if (!matchingVerifiedProductionAliases(expectedDomains, [hostname]).includes(hostname)) return { healthy: false, status: null };
   try {
     const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
