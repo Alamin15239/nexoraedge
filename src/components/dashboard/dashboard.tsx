@@ -32,6 +32,21 @@ const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: st
   { id: "profile", label: "Profile", icon: UserRound },
 ];
 
+interface AccountUsage {
+  plan: { active: boolean; id: string | null };
+  sites: { used: number; limit: number | null; remaining: number | null };
+  storage: { usedBytes: number; limitBytes: number | null; remainingBytes: number | null; measured: boolean; scope: string };
+  bandwidth: { measured: boolean; status: string; message: string };
+  databases: { provisioned: boolean; status: string; message: string };
+}
+
+function formatUsageBytes(bytes: number | null): string {
+  if (bytes === null) return "Not available";
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
 function statusBadge(status: string) {
   const map: Record<string, { label: string; className: string }> = {
     ACTIVE: { label: "Active", className: "bg-cyan-400/10 text-cyan-300 border-cyan-400/25" },
@@ -54,6 +69,7 @@ export function Dashboard() {
   });
   const [services, setServices] = useState<ServiceItem[] | null>(null);
   const [invoices, setInvoices] = useState<InvoiceItem[] | null>(null);
+  const [usage, setUsage] = useState<AccountUsage | null>(null);
 
   // Every dashboard page has its own URL address (#sites, #deploy, #invoices…).
   // "#deploy" is preserved (the install redirect lands in the wizard itself).
@@ -79,6 +95,15 @@ export function Dashboard() {
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/account/usage")
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((data: AccountUsage) => { if (alive) setUsage(data); })
+      .catch(() => { if (alive) toast.error("Could not load hosting usage"); });
+    return () => { alive = false; };
   }, []);
 
   async function logout() {
@@ -192,6 +217,47 @@ export function Dashboard() {
                 <StatCard icon={Wallet} label="Total spend" value={invoices ? formatUSD(totalSpend) : "—"} tint="text-violet-400 bg-violet-400/10" />
                 <StatCard icon={CalendarClock} label="Next renewal" value={nextRenewal ? format(nextRenewal, "MMM d, yyyy") : "—"} tint="text-cyan-400 bg-cyan-400/10" />
               </div>
+
+              <Card className="border-white/10 bg-[#101624]">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Hosting usage</CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    {usage ? usage.plan.active ? `Active plan: ${usage.plan.id}` : "No active hosting plan" : "Loading resource usage…"}
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {!usage ? (
+                    <Skeleton className="h-16 w-full bg-white/5" />
+                  ) : (
+                    <>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">Websites</span>
+                            <span className="font-medium tabular-nums">{usage.sites.used} / {usage.sites.limit ?? "—"}</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full rounded-full bg-violet-400" style={{ width: `${usage.sites.limit ? Math.min(100, usage.sites.used / usage.sites.limit * 100) : 0}%` }} />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">NexoraEdge file storage</span>
+                            <span className="font-medium tabular-nums">{formatUsageBytes(usage.storage.usedBytes)} / {formatUsageBytes(usage.storage.limitBytes)}</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full rounded-full bg-cyan-400" style={{ width: `${usage.storage.limitBytes ? Math.min(100, usage.storage.usedBytes / usage.storage.limitBytes * 100) : 0}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Bandwidth: {usage.bandwidth.measured ? "Measured" : "Not measured"} · Managed databases: {usage.databases.provisioned ? "Available" : "Not provisioned"}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">{usage.storage.scope}</p>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
 
               <Card className="border-white/10 bg-[#101624]">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
