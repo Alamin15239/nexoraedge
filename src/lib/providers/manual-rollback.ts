@@ -93,15 +93,15 @@ export async function probeVerifiedProductionAlias(alias: string, expectedDomain
         hostname,
         servername: hostname,
         path: "/",
-        method: "GET",
-        headers: { range: "bytes=0-0", accept: "text/html,*/*;q=0.8" },
+        method: "HEAD",
+        headers: { accept: "text/html,*/*;q=0.8" },
         lookup: pinnedLookup,
         rejectUnauthorized: true,
         timeout: 10_000,
       }, (response) => {
         const status = response.statusCode ?? null;
-        response.resume();
         finish({ healthy: status !== null && status >= 200 && status < 300, status });
+        response.destroy();
       });
       request.on("timeout", () => request.destroy(new Error("Production health probe timed out")));
       request.on("error", () => finish({ healthy: false, status: null }));
