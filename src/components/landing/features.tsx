@@ -5,38 +5,38 @@ import { Zap, ShieldCheck, Globe2, DatabaseBackup, Headset, Server } from "lucid
 const FEATURES = [
   {
     icon: Zap,
-    title: "LiteSpeed & NVMe",
-    desc: "Servers built on LiteSpeed web tech with enterprise NVMe arrays — up to 20x faster page loads than legacy hosts.",
+    title: "Git-connected publishing",
+    desc: "Connect a GitHub repository and publish supported static website output through the NexoraEdge deployment pipeline.",
     tint: "text-cyan-400 bg-cyan-400/10",
   },
   {
     icon: ShieldCheck,
-    title: "Free SSL forever",
-    desc: "Automatic Let's Encrypt certificates on every domain, renewed in the background. Zero config required.",
+    title: "Deployment safeguards",
+    desc: "Repository ownership checks, path validation, deployment state checks and account-scoped quotas help protect publishing operations.",
     tint: "text-violet-400 bg-violet-400/10",
   },
   {
     icon: Globe2,
-    title: "Global edge CDN",
-    desc: "Static assets cached across 7 regions. Visitors in Riyadh, Berlin or Tokyo all get the same instant load times.",
+    title: "Static site delivery",
+    desc: "Published static files are served through NexoraEdge. Current preview storage is limited to 6 MB per website.",
     tint: "text-cyan-400 bg-cyan-400/10",
   },
   {
     icon: DatabaseBackup,
-    title: "Automatic backups",
-    desc: "Daily snapshots kept for 30 days with one-click restore. Business plans add staging environments.",
+    title: "Deployment history",
+    desc: "Review deployment status and logs. Automated customer backups and one-click restore are not available yet.",
     tint: "text-violet-400 bg-violet-400/10",
   },
   {
     icon: Headset,
-    title: "24/7 human support",
-    desc: "Real hosting engineers on chat around the clock — average first response under 3 minutes.",
+    title: "Account dashboard",
+    desc: "View your services, deployment records and measured static-file storage usage in one place.",
     tint: "text-cyan-400 bg-cyan-400/10",
   },
   {
     icon: Server,
-    title: "One-click deploys",
-    desc: "WordPress, Laravel, Node.js or static — deploy from Git in one click with instant rollbacks.",
+    title: "Static-first platform",
+    desc: "Static output is supported today. Server-side application hosting, managed databases and email hosting are not available yet.",
     tint: "text-violet-400 bg-violet-400/10",
   },
 ];
@@ -47,10 +47,10 @@ export function Features() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Everything included, <span className="text-gradient">nothing to install</span>
+            A clear foundation, <span className="text-gradient">built in stages</span>
           </h2>
           <p className="mt-4 text-muted-foreground text-lg">
-            The platform handles performance, security and uptime so you can focus on shipping.
+            NexoraEdge is in development. The features below describe the current static-hosting preview, not a full commercial hosting service.
           </p>
         </div>
 
