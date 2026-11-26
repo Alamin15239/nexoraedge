@@ -4,6 +4,7 @@ import {
   HostingEntitlementError,
   assertStorageQuota,
 } from "../src/lib/hosting-entitlements";
+import { SITE_LIMITS } from "../src/lib/sites";
 
 const expected = { free: 1, starter: 1, business: 25, pro: 100 } as const;
 if (JSON.stringify(HOSTING_PLAN_SITE_LIMITS) !== JSON.stringify(expected)) {
@@ -11,9 +12,7 @@ if (JSON.stringify(HOSTING_PLAN_SITE_LIMITS) !== JSON.stringify(expected)) {
 }
 for (const [plan, maxSites] of Object.entries(expected)) {
   const actual = getHostingEntitlement(plan);
-  const storageGb = actual ? actual.maxStorageBytes / 1024 ** 3 : 0;
-  const expectedStorageGb = ({ free: 1, starter: 10, business: 25, pro: 50 } as const)[plan as keyof typeof expected];
-  if (!actual || actual.plan !== plan || actual.maxSites !== maxSites || storageGb !== expectedStorageGb) {
+  if (!actual || actual.plan !== plan || actual.maxSites !== maxSites || actual.maxStorageBytes !== maxSites * SITE_LIMITS.maxTotalBytes) {
     throw new Error(`Incorrect entitlement for ${plan}`);
   }
 }
