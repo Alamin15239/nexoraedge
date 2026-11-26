@@ -35,6 +35,7 @@ import {
 import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 import { submitProviderStaticFiles } from "@/lib/providers/publish-static";
 import { encryptSecret } from "@/lib/secrets";
+import { assertAccountStorageQuota } from "@/lib/hosting-entitlements";
 
 export const WORKFLOW_PATH = ".github/workflows/nexora-build.yml";
 export const PATCH_PATH = ".github/nexora-patch-export.cjs";
@@ -922,6 +923,10 @@ async function publishFiles(
     data: Buffer.from(file.data).toString("base64"),
   }));
   await db.$transaction(async (tx) => {
+    const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
+    const site = await tx.site.findUnique({ where: { id: siteId }, select: { userId: true } });
+    if (!site) throw new SiteError("Site not found; publication was stopped.");
+    await assertAccountStorageQuota(tx, site.userId, siteId, incomingBytes);
     await tx.siteFile.deleteMany({ where: { siteId } });
     for (let i = 0; i < rows.length; i += 10) {
       await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
