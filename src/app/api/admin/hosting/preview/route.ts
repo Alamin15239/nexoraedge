@@ -98,10 +98,14 @@ export async function POST(req: NextRequest) {
       const attached = providerDomains.find((entry) => entry.name.toLowerCase() === item.domain.toLowerCase());
       if (!attached) continue;
       const dns = await getVercelDomainDnsConfiguration(item.domain).catch(() => null);
+      // Probe the exact customer hostname over HTTPS. The probe enforces public-IP
+      // resolution, IP pinning, TLS validation, no redirects, and a 2xx response.
+      const tls = await probeProviderDeployment(`https://${item.domain}`).catch(() => ({ healthy: false, status: null }));
       const readiness = providerDomainReadiness({
         attached: true,
         providerVerified: attached.verified === true,
         dnsMisconfigured: dns?.misconfigured ?? true,
+        tlsHealthy: tls.healthy,
       });
       if (readiness.readyToActivate) { domainReady = true; break; }
       domainReasons.push(...readiness.reasons);
