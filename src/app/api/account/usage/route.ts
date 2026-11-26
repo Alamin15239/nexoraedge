@@ -46,6 +46,9 @@ export async function GET() {
         limitBytes: storageLimitBytes,
         remainingBytes: storageLimitBytes === null ? null : Math.max(0, storageLimitBytes - storageUsedBytes),
         measured: true,
+        perSiteLimitBytes: SITE_LIMITS.maxTotalBytes,
+        maxFileBytes: SITE_LIMITS.maxFileBytes,
+        maxFilesPerSite: SITE_LIMITS.maxFiles,
         scope: "Files published to NexoraEdge-managed static site storage.",
       },
       bandwidth: {
