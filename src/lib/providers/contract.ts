@@ -19,7 +19,7 @@ export interface HostingStaticFile {
   content: Uint8Array;
 }
 
-export interface HostingDomain {
+export interface HostingDeploymentAlias {\n  alias: string;\n}\n\nexport interface HostingDomain {
   name: string;
   verified?: boolean;
   verification?: Array<{ type: string; domain: string; value: string; reason?: string }>;
@@ -30,7 +30,7 @@ export interface HostingProvider {
   readonly id: string;
   verifyConnection(): Promise<{ connected: true; account: string; teamId?: string }>;
   createProject(input: { name: string; framework?: string | null; rootDirectory?: string | null }): Promise<HostingProject>;
-  getDeployment(deploymentIdOrUrl: string): Promise<HostingDeployment>;
+  getDeployment(deploymentIdOrUrl: string): Promise<HostingDeployment>;\n  listDeploymentAliases(deploymentId: string): Promise<HostingDeploymentAlias[]>;
   promoteDeployment(projectId: string, deploymentId: string): Promise<void>;
   rollbackDeployment(projectId: string, deploymentId: string, description?: string): Promise<void>;
   deployStaticFiles(input: {
