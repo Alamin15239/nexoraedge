@@ -70,7 +70,7 @@ for (const previewHealthy of [false, true]) {
   for (const attached of [false, true]) {
     for (const providerVerified of [false, true]) {
       for (const dnsMisconfigured of [false, true]) {
-    for (const tlsHealthy of [false, true]) {
+        for (const tlsHealthy of [false, true]) {
         const domain = providerDomainReadiness({ attached, providerVerified, dnsMisconfigured, tlsHealthy });
         const actual = providerActivationReadiness(previewHealthy, domain);
         const expected = previewHealthy && attached && providerVerified && !dnsMisconfigured && tlsHealthy;
@@ -87,7 +87,7 @@ for (const previewHealthy of [false, true]) {
           (tlsHealthy ? 0 : 1);
         if (actual.reasons.length !== expectedReasonCount) {
           throw new Error(
-            `missing or duplicate blockers for preview=${previewHealthy}, attached=${attached}, verified=${providerVerified}, dnsMisconfigured=${dnsMisconfigured}`
+            `missing or duplicate blockers for preview=${previewHealthy}, attached=${attached}, verified=${providerVerified}, dnsMisconfigured=${dnsMisconfigured}, tlsHealthy=${tlsHealthy}`
           );
         }
         combinationsChecked += 1;
