@@ -27,6 +27,8 @@ check("accepts global-unicast IPv6", isPublicRollbackProbeAddress("2606:4700:470
 check("rejects IPv6 unique-local", !isPublicRollbackProbeAddress("fd00::1"));
 check("rejects IPv6 documentation range", !isPublicRollbackProbeAddress("2001:db8::1"));
 check("rejects IPv6 benchmarking range", !isPublicRollbackProbeAddress("2001:2::1"));
+check("rejects reserved ORCHID IPv6 range", !isPublicRollbackProbeAddress("2001:10::1"));
+check("rejects reserved ORCHIDv2 IPv6 range", !isPublicRollbackProbeAddress("2001:20::1"));
 check("rejects IPv6 documentation prefix", !isPublicRollbackProbeAddress("3fff::1"));
 check("does not probe aliases outside the verified domain allowlist", !(await probeVerifiedProductionAlias("attacker.example.net", ["example.com"])).healthy);
 if (failures) process.exit(1);
