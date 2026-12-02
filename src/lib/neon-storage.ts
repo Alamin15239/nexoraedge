@@ -207,6 +207,12 @@ export async function deleteSiteObjects(config: NeonStorageConfig, keys: Array<s
 }
 
 export function isSiteObjectKeyForSite(key: string, siteId: string): boolean {
-  return key.startsWith(`sites/${siteId}/deployments/`) &&
-    !key.includes("/../") && !key.includes("\\") && !key.includes("\0");
+  const prefix = `sites/${siteId}/deployments/`;
+  if (!key.startsWith(prefix)) return false;
+  const parts = key.slice(prefix.length).split("/");
+  return parts.length >= 2 && parts.every((part) =>
+    Boolean(part) && part !== "." && part !== ".." &&
+    !part.includes("\\") && !part.includes("\0") &&
+    !/[\u0000-\u001f\u007f]/.test(part)
+  );
 }

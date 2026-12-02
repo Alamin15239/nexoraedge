@@ -311,6 +311,7 @@ async function fetchPrivateTree(ctx: Ctx): Promise<Files> {
 async function publish(ctx: Ctx, files: Files): Promise<boolean> {
   const { db, opts } = ctx;
   if (await submitProviderStaticFiles(db, opts.siteId, opts.deploymentId, files)) return true;
+
   const storage = getNeonStorageConfig();
   const previousStorageKeys = storage
     ? (await db.siteFile.findMany({
@@ -333,29 +334,27 @@ async function publish(ctx: Ctx, files: Files): Promise<boolean> {
   }));
 
   await log(ctx, "step", storage ? "Publishing to private Neon Object Storage…" : "Publishing to NexoraEdge database storage…", 150);
-  // Keep the old version online until every new object exists and the pointer
-  // swap commits. A failed DB transaction removes only this deployment's uploads.
   try {
     await db.$transaction(async (tx) => {
-    const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
-    const site = await tx.site.findUnique({ where: { id: opts.siteId }, select: { userId: true } });
-    if (!site) throw new SiteError("Site not found; publication was stopped.");
-    await assertAccountStorageQuota(tx, site.userId, opts.siteId, incomingBytes);
-    await tx.siteFile.deleteMany({ where: { siteId: opts.siteId } });
-    for (let i = 0; i < rows.length; i += 10) {
-      await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
-    }
-    await tx.site.update({
-      where: { id: opts.siteId },
-      data: {
-        status: "ACTIVE",
-        lastError: null,
-        branch: opts.branch,
-        repoUrl: `https://github.com/${opts.owner}/${opts.repo}`,
-        fileCount: files.size,
-        totalSize: rows.reduce((sum, r) => sum + r.size, 0),
-      },
-    });
+      const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
+      const site = await tx.site.findUnique({ where: { id: opts.siteId }, select: { userId: true } });
+      if (!site) throw new SiteError("Site not found; publication was stopped.");
+      await assertAccountStorageQuota(tx, site.userId, opts.siteId, incomingBytes);
+      await tx.siteFile.deleteMany({ where: { siteId: opts.siteId } });
+      for (let i = 0; i < rows.length; i += 10) {
+        await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
+      }
+      await tx.site.update({
+        where: { id: opts.siteId },
+        data: {
+          status: "ACTIVE",
+          lastError: null,
+          branch: opts.branch,
+          repoUrl: `https://github.com/${opts.owner}/${opts.repo}`,
+          fileCount: files.size,
+          totalSize: rows.reduce((sum, row) => sum + row.size, 0),
+        },
+      });
     }, { maxWait: 10_000, timeout: 120_000 });
   } catch (error) {
     if (storage) await deleteSiteObjects(storage, uploaded.map((item) => item.storageKey));

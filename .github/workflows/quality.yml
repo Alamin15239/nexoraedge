@@ -53,6 +53,9 @@ jobs:
       - name: Test static site serving security
         run: bun run test:site-serving
 
+      - name: Test Neon Object Storage signing and lifecycle
+        run: bun run test:neon-storage
+
       - name: Test Vercel provider adapter
         run: bun run test:vercel-provider
 

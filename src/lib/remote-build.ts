@@ -936,26 +936,27 @@ async function publishFiles(
     data: storage ? "" : Buffer.from(file.data).toString("base64"),
     storageKey: storage ? uploadedByPath.get(path)! : null,
   }));
+
   try {
     await db.$transaction(async (tx) => {
-    const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
-    const site = await tx.site.findUnique({ where: { id: siteId }, select: { userId: true } });
-    if (!site) throw new SiteError("Site not found; publication was stopped.");
-    await assertAccountStorageQuota(tx, site.userId, siteId, incomingBytes);
-    await tx.siteFile.deleteMany({ where: { siteId } });
-    for (let i = 0; i < rows.length; i += 10) {
-      await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
-    }
-    await tx.site.update({
-      where: { id: siteId },
-      data: {
-        status: "ACTIVE",
-        lastError: null,
-        repoUrl: `https://github.com/${owner}/${repo}`,
-        fileCount: files.size,
-        totalSize: rows.reduce((sum, r) => sum + r.size, 0),
-      },
-    });
+      const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
+      const site = await tx.site.findUnique({ where: { id: siteId }, select: { userId: true } });
+      if (!site) throw new SiteError("Site not found; publication was stopped.");
+      await assertAccountStorageQuota(tx, site.userId, siteId, incomingBytes);
+      await tx.siteFile.deleteMany({ where: { siteId } });
+      for (let i = 0; i < rows.length; i += 10) {
+        await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
+      }
+      await tx.site.update({
+        where: { id: siteId },
+        data: {
+          status: "ACTIVE",
+          lastError: null,
+          repoUrl: `https://github.com/${owner}/${repo}`,
+          fileCount: files.size,
+          totalSize: rows.reduce((sum, row) => sum + row.size, 0),
+        },
+      });
     }, { maxWait: 10_000, timeout: 120_000 });
   } catch (error) {
     if (storage) await deleteSiteObjects(storage, uploaded.map((item) => item.storageKey));
