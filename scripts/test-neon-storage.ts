@@ -2,6 +2,8 @@ import {
   deleteSiteObjects,
   getNeonStorageConfig,
   getNeonObject,
+  isSiteObjectKeyForSite,
+  siteObjectKey,
   uploadSiteObjects,
 } from "../src/lib/neon-storage";
 
@@ -34,6 +36,11 @@ try {
 
   const config = getNeonStorageConfig();
   if (!config) throw new Error("configured storage settings were not loaded");
+  const objectKey = siteObjectKey("site_1", "deploy_1", "assets/app.js");
+  if (!isSiteObjectKeyForSite(objectKey, "site_1") || isSiteObjectKeyForSite("sites/site_2/deployments/deploy_1/index.html", "site_1") ||
+      isSiteObjectKeyForSite("sites/site_1/deployments/deploy_1/../secret", "site_1")) {
+    throw new Error("site object ownership and path validation failed");
+  }
   const uploaded = await uploadSiteObjects(config, "site_1", "deploy_1", [
     { path: "index.html", data: new TextEncoder().encode("hello"), contentType: "text/html; charset=utf-8" },
     { path: "assets/app.js", data: new TextEncoder().encode("console.log(1)"), contentType: "text/javascript" },
