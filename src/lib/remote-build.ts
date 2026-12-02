@@ -917,12 +917,7 @@ async function publishFiles(
   deploymentId: string
 ): Promise<void> {
   const storage = getNeonStorageConfig();
-  const previousStorageKeys = storage
-    ? (await db.siteFile.findMany({
-        where: { siteId, storageKey: { not: null } },
-        select: { storageKey: true },
-      })).map((row) => row.storageKey)
-    : [];
+  let previousStorageKeys: Array<string | null> = [];
   const uploaded = storage
     ? await uploadSiteObjects(storage, siteId, deploymentId,
         [...files.entries()].map(([path, file]) => ({ path, data: file.data, contentType: file.contentType })))
@@ -943,6 +938,12 @@ async function publishFiles(
       const site = await tx.site.findUnique({ where: { id: siteId }, select: { userId: true } });
       if (!site) throw new SiteError("Site not found; publication was stopped.");
       await assertAccountStorageQuota(tx, site.userId, siteId, incomingBytes);
+      if (storage) {
+        previousStorageKeys = (await tx.siteFile.findMany({
+          where: { siteId, storageKey: { not: null } },
+          select: { storageKey: true },
+        })).map((row) => row.storageKey);
+      }
       await tx.siteFile.deleteMany({ where: { siteId } });
       for (let i = 0; i < rows.length; i += 10) {
         await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });

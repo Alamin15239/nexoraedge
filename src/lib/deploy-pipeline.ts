@@ -313,12 +313,7 @@ async function publish(ctx: Ctx, files: Files): Promise<boolean> {
   if (await submitProviderStaticFiles(db, opts.siteId, opts.deploymentId, files)) return true;
 
   const storage = getNeonStorageConfig();
-  const previousStorageKeys = storage
-    ? (await db.siteFile.findMany({
-        where: { siteId: opts.siteId, storageKey: { not: null } },
-        select: { storageKey: true },
-      })).map((row) => row.storageKey)
-    : [];
+  let previousStorageKeys: Array<string | null> = [];
   const uploaded = storage
     ? await uploadSiteObjects(storage, opts.siteId, opts.deploymentId,
         [...files.entries()].map(([path, file]) => ({ path, data: file.data, contentType: file.contentType })))
@@ -340,6 +335,12 @@ async function publish(ctx: Ctx, files: Files): Promise<boolean> {
       const site = await tx.site.findUnique({ where: { id: opts.siteId }, select: { userId: true } });
       if (!site) throw new SiteError("Site not found; publication was stopped.");
       await assertAccountStorageQuota(tx, site.userId, opts.siteId, incomingBytes);
+      if (storage) {
+        previousStorageKeys = (await tx.siteFile.findMany({
+          where: { siteId: opts.siteId, storageKey: { not: null } },
+          select: { storageKey: true },
+        })).map((row) => row.storageKey);
+      }
       await tx.siteFile.deleteMany({ where: { siteId: opts.siteId } });
       for (let i = 0; i < rows.length; i += 10) {
         await tx.siteFile.createMany({ data: rows.slice(i, i + 10) });
