@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { getNeonStorageConfig, getNeonObject, isSiteObjectKeyForSite } from "@/lib/neon-storage";
 
 function validVercelDeploymentUrl(value: string): URL | null {
   try {
@@ -117,32 +118,43 @@ export async function serveSiteFiles(db: PrismaClient, siteId: string, parts: (s
     candidates.push(joined, `${joined}/index.html`, `${joined}.html`);
   }
 
-  for (const candidate of candidates) {
-    const file = await db.siteFile.findUnique({
-      where: { siteId_path: { siteId, path: candidate } },
-      select: { data: true, contentType: true },
-    });
-    if (file) {
-      return new Response(Buffer.from(file.data, "base64"), {
-        status: 200,
+  const storage = getNeonStorageConfig();
+  const serveFile = async (file: { data: string; contentType: string; storageKey?: string | null }, status: number) => {
+    try {
+      let body: Uint8Array;
+      if (file.storageKey) {
+        if (!storage || !isSiteObjectKeyForSite(file.storageKey, siteId)) {
+          return new Response("The site asset storage is not configured correctly.", { status: 503 });
+        }
+        body = await getNeonObject(storage, file.storageKey);
+      } else {
+        body = Buffer.from(file.data, "base64");
+      }
+      return new Response(body, {
+        status,
         headers: {
           "content-type": file.contentType,
           "cache-control": "public, max-age=120",
-          "x-served-by": "nexoraedge",
+          "x-served-by": file.storageKey ? "nexoraedge-neon-storage" : "nexoraedge",
         },
       });
+    } catch {
+      return new Response("The site asset could not be retrieved.", { status: 502 });
     }
+  };
+
+  for (const candidate of candidates) {
+    const file = await db.siteFile.findUnique({
+      where: { siteId_path: { siteId, path: candidate } },
+      select: { data: true, contentType: true, storageKey: true },
+    });
+    if (file) return serveFile(file, 200);
   }
 
   const custom404 = await db.siteFile.findUnique({
     where: { siteId_path: { siteId, path: "404.html" } },
-    select: { data: true, contentType: true },
+    select: { data: true, contentType: true, storageKey: true },
   });
-  if (custom404) {
-    return new Response(Buffer.from(custom404.data, "base64"), {
-      status: 404,
-      headers: { "content-type": custom404.contentType, "cache-control": "public, max-age=120" },
-    });
-  }
+  if (custom404) return serveFile(custom404, 404);
   return siteNotFound(siteName);
 }

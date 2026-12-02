@@ -28,7 +28,8 @@
     "test:manual-rollback": "bun scripts/test-manual-rollback.ts",
     "test:rollback-verification": "bun scripts/test-rollback-verification-route.ts",
     "test:remote-build-lifecycle": "bun scripts/test-remote-build-lifecycle.ts",
-    "test:hosting-entitlements": "bun scripts/test-hosting-entitlements.ts"
+    "test:hosting-entitlements": "bun scripts/test-hosting-entitlements.ts",
+    "test:neon-storage": "bun scripts/test-neon-storage.ts"
   },
   "engines": {
     "node": "22.x"

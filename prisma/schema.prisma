@@ -133,6 +133,7 @@ model SiteFile {
   contentType String
   size        Int
   data        String
+  storageKey  String?
   site        Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
   @@unique([siteId, path])
 }

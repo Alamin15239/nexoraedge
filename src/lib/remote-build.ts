@@ -36,6 +36,7 @@ import { deployLog, type RemoteCtx } from "@/lib/remote-build-context";
 import { submitProviderStaticFiles } from "@/lib/providers/publish-static";
 import { encryptSecret } from "@/lib/secrets";
 import { assertAccountStorageQuota } from "@/lib/hosting-entitlements";
+import { deleteSiteObjects, getNeonStorageConfig, uploadSiteObjects } from "@/lib/neon-storage";
 
 export const WORKFLOW_PATH = ".github/workflows/nexora-build.yml";
 export const PATCH_PATH = ".github/nexora-patch-export.cjs";
@@ -915,14 +916,28 @@ async function publishFiles(
   repo: string,
   deploymentId: string
 ): Promise<void> {
+  const storage = getNeonStorageConfig();
+  const previousStorageKeys = storage
+    ? (await db.siteFile.findMany({
+        where: { siteId, storageKey: { not: null } },
+        select: { storageKey: true },
+      })).map((row) => row.storageKey)
+    : [];
+  const uploaded = storage
+    ? await uploadSiteObjects(storage, siteId, deploymentId,
+        [...files.entries()].map(([path, file]) => ({ path, data: file.data, contentType: file.contentType })))
+    : [];
+  const uploadedByPath = new Map(uploaded.map((item) => [item.path, item.storageKey]));
   const rows = [...files.entries()].map(([path, file]) => ({
     siteId,
     path,
     contentType: file.contentType,
     size: file.data.length,
-    data: Buffer.from(file.data).toString("base64"),
+    data: storage ? "" : Buffer.from(file.data).toString("base64"),
+    storageKey: storage ? uploadedByPath.get(path)! : null,
   }));
-  await db.$transaction(async (tx) => {
+  try {
+    await db.$transaction(async (tx) => {
     const incomingBytes = rows.reduce((sum, row) => sum + row.size, 0);
     const site = await tx.site.findUnique({ where: { id: siteId }, select: { userId: true } });
     if (!site) throw new SiteError("Site not found; publication was stopped.");
@@ -941,7 +956,11 @@ async function publishFiles(
         totalSize: rows.reduce((sum, r) => sum + r.size, 0),
       },
     });
-  }, { maxWait: 10_000, timeout: 120_000 });
+    }, { maxWait: 10_000, timeout: 120_000 });
+  } catch (error) {
+    if (storage) await deleteSiteObjects(storage, uploaded.map((item) => item.storageKey));
+    throw error;
+  }
+  if (storage) await deleteSiteObjects(storage, previousStorageKeys);
   void ctx;
-  void deploymentId;
 }
