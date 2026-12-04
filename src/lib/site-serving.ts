@@ -130,7 +130,7 @@ export async function serveSiteFiles(db: PrismaClient, siteId: string, parts: (s
       } else {
         body = Buffer.from(file.data, "base64");
       }
-      return new Response(body, {
+      return new Response(Buffer.from(body), {
         status,
         headers: {
           "content-type": file.contentType,
